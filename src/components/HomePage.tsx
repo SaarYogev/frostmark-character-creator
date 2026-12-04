@@ -10,6 +10,7 @@ import {
 } from '../services/storage/localStorageService';
 import {
   isGoogleSignedIn,
+  hasPreviousGoogleSession,
   requestGoogleSignIn,
   signOutGoogle,
   listDriveCharacters,
@@ -17,6 +18,7 @@ import {
   deleteFromDriveAppData,
   saveToDriveAppData,
   initGoogleAuth,
+  subscribeGoogleAuthChange,
 } from '../services/storage/googleDriveService';
 import { handleExportPDF } from '../utils/exportHelpers';
 import { CharacterState, DEFAULT_CHARACTER } from '../types/Character';
@@ -44,36 +46,72 @@ export const HomePage: React.FC<HomePageProps> = ({ onSelectCharacter, onCreateN
   const [loading, setLoading] = useState<boolean>(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [isAboutOpen, setIsAboutOpen] = useState<boolean>(false);
+  const isMountedRef = useRef<boolean>(true);
+
+  const getErrorMessage = (err: unknown, fallback: string): string =>
+    err instanceof Error && err.message ? err.message : fallback;
 
   useEffect(() => {
-    initGoogleAuth(() => {
+    isMountedRef.current = true;
+
+    const initializeAndLoad = async () => {
       setIsSignedIn(isGoogleSignedIn());
-      loadCharacters();
+
+      if (hasPreviousGoogleSession() && !isGoogleSignedIn()) {
+        await initGoogleAuth();
+        if (!isMountedRef.current) return;
+      } else {
+        void initGoogleAuth();
+      }
+
+      await loadCharacters();
+    };
+
+    void initializeAndLoad();
+
+    const unsubscribe = subscribeGoogleAuthChange((detail) => {
+      if (!isMountedRef.current) return;
+      setIsSignedIn(isGoogleSignedIn());
+      if (detail?.crossTab) {
+        void loadCharacters();
+      }
     });
-    setIsSignedIn(isGoogleSignedIn());
-    loadCharacters();
+
+    return () => {
+      isMountedRef.current = false;
+      unsubscribe();
+    };
   }, []);
 
   const loadCharacters = async () => {
+    if (!isMountedRef.current) return;
     setLoading(true);
     setErrorMsg(null);
 
     const locals = listLocalCharacters();
     setLocalChars(locals);
 
-    if (isGoogleSignedIn()) {
+    if (isGoogleSignedIn() || hasPreviousGoogleSession()) {
       try {
         const clouds = await listDriveCharacters();
+        if (!isMountedRef.current) return;
         setCloudChars(clouds);
-      } catch (err: any) {
+        setIsSignedIn(isGoogleSignedIn());
+      } catch (err: unknown) {
+        if (!isMountedRef.current) return;
         console.error('Drive list error:', err);
-        setErrorMsg(err.message || 'Failed to load cloud characters from Google Drive.');
+        setIsSignedIn(isGoogleSignedIn());
+        setCloudChars([]);
+        setErrorMsg(getErrorMessage(err, 'Failed to load cloud characters from Google Drive.'));
       }
     } else {
       setCloudChars([]);
+      setIsSignedIn(false);
     }
 
-    setLoading(false);
+    if (isMountedRef.current) {
+      setLoading(false);
+    }
   };
 
   const handleSignIn = async () => {
@@ -82,9 +120,9 @@ export const HomePage: React.FC<HomePageProps> = ({ onSelectCharacter, onCreateN
       await requestGoogleSignIn();
       setIsSignedIn(true);
       await loadCharacters();
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Sign in error:', err);
-      setErrorMsg(err.message || 'Google Sign-In failed.');
+      setErrorMsg(getErrorMessage(err, 'Google Sign-In failed.'));
     }
   };
 
@@ -94,22 +132,24 @@ export const HomePage: React.FC<HomePageProps> = ({ onSelectCharacter, onCreateN
     setCloudChars([]);
   };
 
+  const loadCharacterByMeta = async (meta: SavedCharacterMeta): Promise<CharacterState | null> => {
+    if (meta.storageType === 'cloud' && meta.driveFileId) {
+      return await loadFromDriveAppData(meta.driveFileId);
+    }
+    return await loadCharacterLocallyAsync(meta.id);
+  };
+
   const handleLoadCharacter = async (meta: SavedCharacterMeta) => {
     try {
-      let state: CharacterState | null = null;
-      if (meta.storageType === 'cloud' && meta.driveFileId) {
-        state = await loadFromDriveAppData(meta.driveFileId);
-      } else {
-        state = await loadCharacterLocallyAsync(meta.id);
-      }
-
+      const state = await loadCharacterByMeta(meta);
       if (state) {
         onSelectCharacter(state, meta);
       } else {
         alert('Could not find character data.');
       }
-    } catch (err: any) {
-      alert('Error loading character: ' + err.message);
+    } catch (err: unknown) {
+      setIsSignedIn(isGoogleSignedIn());
+      alert('Error loading character: ' + getErrorMessage(err, 'Unknown error'));
     }
   };
 
@@ -123,27 +163,23 @@ export const HomePage: React.FC<HomePageProps> = ({ onSelectCharacter, onCreateN
         deleteLocalCharacter(meta.id);
       }
       await loadCharacters();
-    } catch (err: any) {
-      alert('Error deleting character: ' + err.message);
+    } catch (err: unknown) {
+      setIsSignedIn(isGoogleSignedIn());
+      alert('Error deleting character: ' + getErrorMessage(err, 'Unknown error'));
     }
   };
 
   const handleExportSheet = async (meta: SavedCharacterMeta) => {
     try {
-      let state: CharacterState | null = null;
-      if (meta.storageType === 'cloud' && meta.driveFileId) {
-        state = await loadFromDriveAppData(meta.driveFileId);
-      } else {
-        state = await loadCharacterLocallyAsync(meta.id);
-      }
-
+      const state = await loadCharacterByMeta(meta);
       if (state) {
         handleExportPDF(state);
       } else {
         alert('Could not load character state to generate sheet.');
       }
-    } catch (err: any) {
-      alert('Error generating printable character sheet: ' + err.message);
+    } catch (err: unknown) {
+      setIsSignedIn(isGoogleSignedIn());
+      alert('Error generating printable character sheet: ' + getErrorMessage(err, 'Unknown error'));
     }
   };
 
@@ -206,27 +242,22 @@ export const HomePage: React.FC<HomePageProps> = ({ onSelectCharacter, onCreateN
         );
       }
 
+      const useCloudSave = overwrite && existingMatch
+        ? existingMatch.storageType === 'cloud' && (isGoogleSignedIn() || hasPreviousGoogleSession())
+        : isGoogleSignedIn() || hasPreviousGoogleSession();
+      const targetDriveFileId = overwrite ? existingMatch?.driveFileId : undefined;
+      const targetLocalId = overwrite ? existingMatch?.id : undefined;
+
       let meta: SavedCharacterMeta;
-      if (overwrite && existingMatch) {
-        if (existingMatch.storageType === 'cloud' && isGoogleSignedIn()) {
-          try {
-            meta = await saveToDriveAppData(importedState, existingMatch.driveFileId);
-          } catch {
-            meta = saveCharacterLocally(importedState, existingMatch.id);
-          }
-        } else {
-          meta = saveCharacterLocally(importedState, existingMatch.id);
+      if (useCloudSave) {
+        try {
+          meta = await saveToDriveAppData(importedState, targetDriveFileId);
+        } catch {
+          setIsSignedIn(isGoogleSignedIn());
+          meta = saveCharacterLocally(importedState, targetLocalId);
         }
       } else {
-        if (isGoogleSignedIn()) {
-          try {
-            meta = await saveToDriveAppData(importedState);
-          } catch {
-            meta = saveCharacterLocally(importedState);
-          }
-        } else {
-          meta = saveCharacterLocally(importedState);
-        }
+        meta = saveCharacterLocally(importedState, targetLocalId);
       }
 
       await loadCharacters();
@@ -241,19 +272,14 @@ export const HomePage: React.FC<HomePageProps> = ({ onSelectCharacter, onCreateN
 
   const handleLevelUpCharacter = async (meta: SavedCharacterMeta) => {
     try {
-      let state: CharacterState | null = null;
-      if (meta.storageType === 'cloud' && meta.driveFileId) {
-        state = await loadFromDriveAppData(meta.driveFileId);
-      } else {
-        state = await loadCharacterLocallyAsync(meta.id);
-      }
-
+      const state = await loadCharacterByMeta(meta);
       if (state) {
         onSelectCharacter(state, meta, { initialStep: 4, openLevelUp: true });
       } else {
         alert('Could not find character data.');
       }
     } catch (err: unknown) {
+      setIsSignedIn(isGoogleSignedIn());
       const message = err instanceof Error ? err.message : String(err);
       alert('Error loading character for level up: ' + message);
     }
