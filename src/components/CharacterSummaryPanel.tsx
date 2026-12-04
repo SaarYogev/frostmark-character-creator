@@ -18,6 +18,8 @@ import { handleExportJSON, handleExportPDF } from '../utils/exportHelpers';
 import { getGlobalAPSummary } from '../utils/stateSanitizer';
 import { importFromPDF } from '../logic/pdfImport';
 import { LevelUpModal } from './LevelUpModal';
+import { detectMissedCreationChoices } from '../logic/characterCompletion';
+import { MissedChoicesBanner } from './MissedChoicesBanner';
 
 export const CharacterSummaryPanel: React.FC<{
   isDrawer?: boolean;
@@ -25,7 +27,7 @@ export const CharacterSummaryPanel: React.FC<{
   onNavigateToStep?: (step: number) => void;
   defaultLevelUpOpen?: boolean;
 }> = ({ isDrawer, onNavigateHome, onNavigateToStep, defaultLevelUpOpen = false }) => {
-  const { state, dispatch } = useCharacter();
+  const { state, dispatch, setEditMode } = useCharacter();
   const [isLevelUpOpen, setIsLevelUpOpen] = React.useState(defaultLevelUpOpen);
 
   React.useEffect(() => {
@@ -73,6 +75,9 @@ export const CharacterSummaryPanel: React.FC<{
   const { apLimit, apRemaining } = getGlobalAPSummary(state);
 
   const currentLevel = state.identity?.level ?? state.level ?? 1;
+  const missedReport = currentLevel > 1
+    ? detectMissedCreationChoices(state, RACES, BACKGROUNDS, ORIGINS)
+    : null;
   const profBonus = getProficiencyBonus(currentLevel);
   const finalStats = getFinalCharacteristics(state, RACES);
   const totalHP = calculateTotalHP(state, ORIGINS, finalStats, RACES);
@@ -219,6 +224,15 @@ export const CharacterSummaryPanel: React.FC<{
       </div>
 
       <div className="summary-actions" style={{ marginTop: '1.5rem', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+        {missedReport && missedReport.hasMissedChoices && (
+          <MissedChoicesBanner
+            report={missedReport}
+            onNavigate={onNavigateToStep}
+            onEnableEditMode={() => setEditMode(true)}
+            title="⚠️ Incomplete Choices"
+            compact
+          />
+        )}
         <button
           className="btn btn-primary"
           id="btn-summary-level-up"

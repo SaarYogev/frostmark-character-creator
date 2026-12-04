@@ -140,7 +140,7 @@ function BuilderContent({
   const renderStep = () => {
     switch (currentStep) {
       case 0:
-        return <IdentityForm />;
+        return <IdentityForm onNavigate={onNavigate} />;
       case 1:
         return <RaceSelector />;
       case 2:
@@ -160,7 +160,7 @@ function BuilderContent({
       case 9:
         return <EquipmentSelector />;
       case 10:
-        return <FinishingTouches />;
+        return <FinishingTouches onNavigate={onNavigate} />;
       default:
         return <div>Step {currentStep} - Coming Soon</div>;
     }

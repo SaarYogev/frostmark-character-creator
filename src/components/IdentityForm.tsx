@@ -1,9 +1,15 @@
 import React, { useEffect } from 'react';
-import { IdentityState, CampaignPowerLevel, DEFAULT_IDENTITY } from '../types/Identity';
+import { IdentityState, CampaignPowerLevel, DEFAULT_IDENTITY, Appearance } from '../types/Identity';
 import { useCharacter } from '../contexts/CharacterContext';
+import { detectMissedCreationChoices } from '../logic/characterCompletion';
+import { RACES } from '../data/races';
+import { BACKGROUNDS } from '../data/backgrounds';
+import { ORIGINS } from '../data/origins';
+import { MissedChoicesBanner } from './MissedChoicesBanner';
 
 interface IdentityFormProps {
   initialState?: Partial<IdentityState>;
+  onNavigate?: (step: number) => void;
 }
 
 const POWER_LEVEL_DESCRIPTIONS: Record<CampaignPowerLevel, string> = {
@@ -12,9 +18,12 @@ const POWER_LEVEL_DESCRIPTIONS: Record<CampaignPowerLevel, string> = {
   Champion: 'Champion (30 AP pts, 18 Acc pts)',
 };
 
-export default function IdentityForm({ initialState = {} }: IdentityFormProps) {
-  const { state: characterState, dispatch } = useCharacter();
+export default function IdentityForm({ initialState = {}, onNavigate }: IdentityFormProps) {
+  const { state: characterState, dispatch, setEditMode } = useCharacter();
   const state = characterState.identity;
+  const missedReport = state.level > 1
+    ? detectMissedCreationChoices(characterState, RACES, BACKGROUNDS, ORIGINS)
+    : null;
 
   useEffect(() => {
     if (Object.keys(initialState).length > 0) {
@@ -116,6 +125,15 @@ export default function IdentityForm({ initialState = {} }: IdentityFormProps) {
           </span>
         </div>
       </div>
+
+      {missedReport && missedReport.hasMissedChoices && (
+        <MissedChoicesBanner
+          report={missedReport}
+          onNavigate={onNavigate}
+          onEnableEditMode={() => setEditMode(true)}
+          title="⚠️ Higher-Level Character Setup: Missed Creation Choices"
+        />
+      )}
 
       <div className="section-divider">Personality & Backstory</div>
       <div className="form-group">

@@ -184,42 +184,35 @@ describe('Progression Lockout Enforcement', () => {
       </CharacterProvider>
     );
 
-    // 1. Level up to Level 2
     fireEvent.click(screen.getByTestId('lvl-up'));
-
-    // Switch to Level 2 tab and pick Fighting style (Archery)
     fireEvent.click(screen.getByRole('button', { name: 'Lvl 2' }));
     const archery = screen.getByText('Fighting style (Archery)').closest('.ability-card')!;
     fireEvent.click(archery);
+    fireEvent.click(document.querySelector('.ao-details-column .learn-ability-btn')!);
 
-    // 2. Level up to Level 3
     fireEvent.click(screen.getByTestId('lvl-up'));
-
-    // Switch to Level 2 tab
     fireEvent.click(screen.getByRole('button', { name: 'Lvl 2' }));
 
-    // Archery was chosen at Level 2, so it MUST be locked
     expect(archery).toHaveTextContent(/🔒 Locked/);
+    expect(screen.getByRole('button', { name: 'Forget Fighting style (Archery)' })).toBeDisabled();
 
-    // Defense is unchosen, so it can be selected as Level 3 Primary
     const defense = screen.getByText('Fighting style (Defense)').closest('.ability-card')!;
     fireEvent.click(defense);
+    fireEvent.click(document.querySelector('.ao-details-column .learn-ability-btn')!);
     expect(defense).toHaveClass('selected');
 
-    // Switch to Level 3 tab
     fireEvent.click(screen.getByRole('button', { name: 'Lvl 3' }));
-
-    // Now in Level 3, picking Martial Archetype replaces Defense for Level 3
     const champion = screen.getByText(/Martial Archetype.*Champion/).closest('.ability-card')!;
     fireEvent.click(champion);
+    expect(document.querySelector('.ao-details-column .learn-ability-btn')).toBeDisabled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Forget Fighting style (Defense)' }));
+    fireEvent.click(document.querySelector('.ao-details-column .learn-ability-btn')!);
     expect(champion).toHaveClass('selected');
 
-    // Switch back to Level 2 tab: Defense is no longer selected; Archery remains locked
     fireEvent.click(screen.getByRole('button', { name: 'Lvl 2' }));
-    const updatedDefense = screen.getByText('Fighting style (Defense)').closest('.ability-card')!;
-    const updatedArchery = screen.getByText('Fighting style (Archery)').closest('.ability-card')!;
-    expect(updatedDefense).not.toHaveClass('selected');
-    expect(updatedArchery).toHaveTextContent(/🔒 Locked/);
+    expect(document.querySelector('[data-ability-id="tactics-2-primary-fighting-style-defense-"]')!).not.toHaveClass('selected');
+    expect(document.querySelector('[data-ability-id="tactics-2-primary-fighting-style-archery-"]')!).toHaveTextContent(/🔒 Locked/);
   });
 });
 

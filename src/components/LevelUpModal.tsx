@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useCharacter } from '../contexts/CharacterContext';
-import { computeLevelUpPreview } from '../logic/levelUp';
+import { computeLevelUpPreview, getAbilityCompletionSummary } from '../logic/levelUp';
 import { ORIGINS } from '../data/origins';
 import { RACES } from '../data/races';
 
@@ -12,22 +12,62 @@ interface LevelUpModalProps {
 
 export const LevelUpModal: React.FC<LevelUpModalProps> = ({ isOpen, onClose, onLevelUpConfirmed }) => {
   const { state, dispatch } = useCharacter();
+  const currentLevel = state.identity?.level ?? state.level ?? 1;
+  const maxNextLevel = Math.min(20, currentLevel + 1);
+
   const [hpChoice, setHpChoice] = useState<'average' | 'roll'>('average');
+  const [targetLevel, setTargetLevel] = useState<number>(maxNextLevel);
   const [rolledValue, setRolledValue] = useState<number | null>(null);
+  const [rolledHps, setRolledHps] = useState<Record<number, number>>({});
+
+  useEffect(() => {
+    if (isOpen) {
+      setTargetLevel(Math.min(20, currentLevel + 1));
+      setRolledValue(null);
+      setRolledHps({});
+    }
+  }, [isOpen, currentLevel]);
 
   if (!isOpen) return null;
 
-  const preview = computeLevelUpPreview(state, ORIGINS, { racesData: RACES });
+  const clampedTarget = Math.min(20, Math.max(maxNextLevel, targetLevel));
+  const preview = computeLevelUpPreview(state, ORIGINS, {
+    racesData: RACES,
+    targetLevel: clampedTarget,
+  });
+  const missingBeforeLevelUp = getAbilityCompletionSummary(state);
 
   const handleRollDie = () => {
-    const roll = Math.floor(Math.random() * preview.hd) + 1;
-    setRolledValue(roll);
+    if (preview.levelsGained <= 1) {
+      const roll = Math.floor(Math.random() * preview.hd) + 1;
+      setRolledValue(roll);
+      return;
+    }
+    const nextRolls: Record<number, number> = {};
+    for (let lvl = preview.currentLevel + 1; lvl <= preview.targetLevel; lvl++) {
+      nextRolls[lvl] = Math.floor(Math.random() * preview.hd) + 1;
+    }
+    setRolledHps(nextRolls);
   };
 
-  const calculatedRollGain =
-    rolledValue != null
-      ? Math.max(1, rolledValue + preview.vitMod) + preview.toughnessBonus
-      : preview.averageHpGain;
+  const computeRolledHpTotal = (): number => {
+    if (preview.levelsGained <= 1) {
+      return rolledValue != null
+        ? Math.max(1, rolledValue + preview.vitMod) + preview.toughnessBonus
+        : preview.averageHpGain;
+    }
+    let total = 0;
+    const perLevelAvg = preview.perLevelAverageHpGain;
+    for (let lvl = preview.currentLevel + 1; lvl <= preview.targetLevel; lvl++) {
+      const roll = rolledHps[lvl];
+      total += roll != null
+        ? Math.max(1, roll + preview.vitMod) + preview.toughnessBonus
+        : perLevelAvg;
+    }
+    return total;
+  };
+
+  const calculatedRollGain = computeRolledHpTotal();
 
   const activeHpGain = hpChoice === 'average' ? preview.averageHpGain : calculatedRollGain;
   const activeNextMaxHP = (preview.currentMaxHP ?? 10) + activeHpGain;
@@ -37,7 +77,9 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ isOpen, onClose, onL
       type: 'LEVEL_UP',
       payload: {
         hpChoice,
-        rolledHp: hpChoice === 'roll' && rolledValue != null ? rolledValue : undefined,
+        targetLevel: preview.targetLevel,
+        rolledHp: hpChoice === 'roll' && preview.levelsGained <= 1 && rolledValue != null ? rolledValue : undefined,
+        rolledHps: hpChoice === 'roll' && preview.levelsGained > 1 ? rolledHps : undefined,
       },
     });
     if (onLevelUpConfirmed) {
@@ -45,6 +87,11 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ isOpen, onClose, onL
     }
     onClose();
   };
+
+  const levelOptions = Array.from(
+    { length: Math.max(1, 20 - currentLevel) },
+    (_, i) => currentLevel + 1 + i
+  );
 
   return (
     <div
@@ -94,10 +141,43 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ isOpen, onClose, onL
           </button>
         </div>
 
-        <p style={{ margin: '0 0 1.25rem 0', color: '#a0a5c0', fontSize: '0.92rem' }}>
+        <p style={{ margin: '0 0 1rem 0', color: '#a0a5c0', fontSize: '0.92rem' }}>
           Advance <strong>{state.identity?.characterName || state.characterName || 'your character'}</strong> to{' '}
           <strong>Level {preview.targetLevel}</strong>. All existing stats, items, spells, and custom notes are preserved as the current truth.
         </p>
+
+        {currentLevel < 20 && (
+          <div
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '0.75rem',
+              marginBottom: '1rem',
+              padding: '0.75rem 1rem',
+              background: 'rgba(255, 255, 255, 0.04)',
+              border: '1px solid rgba(255, 255, 255, 0.1)',
+              borderRadius: '10px',
+            }}
+          >
+            <label htmlFor="level-up-target-level" style={{ fontSize: '0.9rem', fontWeight: 600, color: '#e2e8f0' }}>
+              Target Level
+            </label>
+            <select
+              id="level-up-target-level"
+              className="select"
+              value={preview.targetLevel}
+              onChange={(e) => setTargetLevel(parseInt(e.target.value, 10) || maxNextLevel)}
+              style={{ width: 'auto', minWidth: '150px' }}
+            >
+              {levelOptions.map((lvl) => (
+                <option key={lvl} value={lvl}>
+                  Level {lvl} (+{lvl - currentLevel} {lvl - currentLevel === 1 ? 'level' : 'levels'})
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
 
         <div
           style={{
@@ -140,49 +220,96 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ isOpen, onClose, onL
             <div
               style={{
                 display: 'flex',
-                alignItems: 'center',
-                gap: '1rem',
+                flexDirection: 'column',
+                gap: '0.65rem',
                 marginBottom: '0.85rem',
                 padding: '0.65rem',
                 background: 'rgba(0, 0, 0, 0.25)',
                 borderRadius: '8px',
               }}
             >
-              <button
-                type="button"
-                className="btn btn-accent"
-                onClick={handleRollDie}
-                style={{ fontSize: '0.85rem', padding: '0.4rem 0.8rem' }}
-              >
-                🎲 Roll d{preview.hd}
-              </button>
-              <div style={{ fontSize: '0.9rem', color: '#d1d5db' }}>
-                {rolledValue != null ? (
-                  <span>
-                    Rolled: <strong style={{ color: '#4ade80' }}>{rolledValue}</strong> on d{preview.hd}
-                  </span>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-accent"
+                  onClick={handleRollDie}
+                  style={{ fontSize: '0.85rem', padding: '0.4rem 0.8rem' }}
+                >
+                  🎲 {preview.levelsGained > 1 ? `Roll ${preview.levelsGained}×d${preview.hd}` : `Roll d${preview.hd}`}
+                </button>
+                {preview.levelsGained <= 1 ? (
+                  <>
+                    <div style={{ fontSize: '0.9rem', color: '#d1d5db' }}>
+                      {rolledValue != null ? (
+                        <span>
+                          Rolled: <strong style={{ color: '#4ade80' }}>{rolledValue}</strong> on d{preview.hd}
+                        </span>
+                      ) : (
+                        <span>Click to roll or enter value below:</span>
+                      )}
+                    </div>
+                    <input
+                      type="number"
+                      min="1"
+                      max={preview.hd}
+                      value={rolledValue ?? ''}
+                      onChange={(e) => setRolledValue(parseInt(e.target.value, 10) || null)}
+                      placeholder="Roll"
+                      style={{
+                        width: '60px',
+                        padding: '0.35rem',
+                        borderRadius: '6px',
+                        background: 'rgba(255, 255, 255, 0.1)',
+                        border: '1px solid rgba(255, 255, 255, 0.2)',
+                        color: '#fff',
+                        textAlign: 'center',
+                        marginLeft: 'auto',
+                      }}
+                    />
+                  </>
                 ) : (
-                  <span>Click to roll or enter value below:</span>
+                  <div style={{ fontSize: '0.85rem', color: '#d1d5db' }}>
+                    Enter or roll die results for Levels {preview.currentLevel + 1}–{preview.targetLevel}:
+                  </div>
                 )}
               </div>
-              <input
-                type="number"
-                min="1"
-                max={preview.hd}
-                value={rolledValue ?? ''}
-                onChange={(e) => setRolledValue(parseInt(e.target.value, 10) || null)}
-                placeholder="Roll"
-                style={{
-                  width: '60px',
-                  padding: '0.35rem',
-                  borderRadius: '6px',
-                  background: 'rgba(255, 255, 255, 0.1)',
-                  border: '1px solid rgba(255, 255, 255, 0.2)',
-                  color: '#fff',
-                  textAlign: 'center',
-                  marginLeft: 'auto',
-                }}
-              />
+              {preview.levelsGained > 1 && (
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                  {Array.from({ length: preview.levelsGained }, (_, i) => preview.currentLevel + 1 + i).map((lvl) => (
+                    <label key={lvl} style={{ display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.8rem', color: '#cbd5e1' }}>
+                      <span>Lvl {lvl}:</span>
+                      <input
+                        type="number"
+                        min="1"
+                        max={preview.hd}
+                        value={rolledHps[lvl] ?? ''}
+                        onChange={(e) => {
+                          const parsed = parseInt(e.target.value, 10);
+                          setRolledHps((prev) => {
+                            const next = { ...prev };
+                            if (Number.isNaN(parsed) || parsed < 1) {
+                              delete next[lvl];
+                            } else {
+                              next[lvl] = Math.min(preview.hd, parsed);
+                            }
+                            return next;
+                          });
+                        }}
+                        placeholder="Avg"
+                        style={{
+                          width: '52px',
+                          padding: '0.25rem',
+                          borderRadius: '6px',
+                          background: 'rgba(255, 255, 255, 0.1)',
+                          border: '1px solid rgba(255, 255, 255, 0.2)',
+                          color: '#fff',
+                          textAlign: 'center',
+                        }}
+                      />
+                    </label>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -227,7 +354,16 @@ export const LevelUpModal: React.FC<LevelUpModalProps> = ({ isOpen, onClose, onL
             <li>
               Skill Rank Cap: <strong>Rank {preview.maxSkillRank}</strong>
             </li>
-            <li>New Ability Origin selection unlocked for Level {preview.targetLevel}.</li>
+            <li>
+              {preview.levelsGained > 1
+                ? `New Ability Origin selections unlocked for Levels ${preview.currentLevel + 1}–${preview.targetLevel}.`
+                : `New Ability Origin selection unlocked for Level ${preview.targetLevel}.`}
+            </li>
+            {missingBeforeLevelUp.totalMissingSlots > 0 && (
+              <li style={{ color: '#fbbf24' }}>
+                Note: You still have {missingBeforeLevelUp.totalMissingSlots} unselected ability slot{missingBeforeLevelUp.totalMissingSlots === 1 ? '' : 's'} at Level{missingBeforeLevelUp.levelsWithMissing.length > 1 ? 's' : ''} {missingBeforeLevelUp.levelsWithMissing.join(', ')} — you can still fill them after confirming.
+              </li>
+            )}
           </ul>
         </div>
 

@@ -1,14 +1,15 @@
 import { BACKGROUNDS } from '../data/backgrounds';
 import { ORIGINS } from '../data/origins';
+import { RACES } from '../data/races';
 import {
   SKILLS,
-  SKILL_RANK_CUMULATIVE_COSTS,
   SAVE_PROFICIENCY_COSTS,
   WEAPON_PROFICIENCY_COSTS,
 } from '../data/constants';
 import {
   getTotalAccomplishmentPointsLimit,
   calculateSpentAccomplishmentPoints,
+  computeSkillPointsSummary,
 } from '../logic/state';
 import { getSelectedFeats } from '../data/feats';
 
@@ -59,51 +60,67 @@ export function getGlobalAPSummary(state: any) {
     const deltaLimit = Math.max(0, currentAPLimit - lockedAPLimit);
     const lockedAPRemaining = lockedChoices.accomplishmentPointsRemaining ?? (typeof sanitizedState.accomplishmentPointsRemaining === 'number' ? sanitizedState.accomplishmentPointsRemaining : 0);
 
-    // 1. Calculate delta skills cost
-    let deltaSkillsCost = 0;
     const currentSkills = sanitizedState.skillRanks ?? {};
     const lockedSkills = lockedChoices.skillRanks ?? {};
-    for (const skill of SKILLS) {
-      const curRank = currentSkills[skill.name] ?? 0;
-      const lkRank = lockedSkills[skill.name] ?? 0;
-      if (curRank !== lkRank) {
-        const curCost = SKILL_RANK_CUMULATIVE_COSTS[curRank] ?? 0;
-        const lkCost = SKILL_RANK_CUMULATIVE_COSTS[lkRank] ?? 0;
-        deltaSkillsCost += (curCost - lkCost);
-      }
-    }
+    const currentAcademics: { name?: string; rank?: number }[] = Array.isArray(sanitizedState.academicsEntries)
+      ? sanitizedState.academicsEntries
+      : [];
+    const lockedAcademics: { name?: string; rank?: number }[] = Array.isArray(lockedChoices.academicsEntries)
+      ? lockedChoices.academicsEntries
+      : [];
+    const currentArts: { name?: string; rank?: number }[] = Array.isArray(sanitizedState.artsCraftEntries)
+      ? sanitizedState.artsCraftEntries
+      : [];
+    const lockedArts: { name?: string; rank?: number }[] = Array.isArray(lockedChoices.artsCraftEntries)
+      ? lockedChoices.artsCraftEntries
+      : [];
 
-    const currentAcademics: { name: string; rank: number }[] = sanitizedState.academicsEntries ?? [];
-    const lockedAcademics: { name: string; rank: number }[] = lockedChoices.academicsEntries ?? [];
-    const lockedAcadMap = new Map(lockedAcademics.map((a: any) => [a.name.toLowerCase(), a.rank]));
-    for (const a of currentAcademics) {
-      const lkRank = lockedAcadMap.get(a.name.toLowerCase()) ?? 0;
-      const curCost = SKILL_RANK_CUMULATIVE_COSTS[a.rank] ?? 0;
-      const lkCost = SKILL_RANK_CUMULATIVE_COSTS[lkRank] ?? 0;
-      deltaSkillsCost += (curCost - lkCost);
-    }
-    const currentAcadSet = new Set(currentAcademics.map((a: any) => a.name.toLowerCase()));
-    for (const a of lockedAcademics) {
-      if (!currentAcadSet.has(a.name.toLowerCase())) {
-        deltaSkillsCost -= (SKILL_RANK_CUMULATIVE_COSTS[a.rank] ?? 0);
-      }
-    }
+    const toRankMap = (entries: { name?: string; rank?: number }[]) =>
+      new Map(
+        entries
+          .filter((a) => typeof a?.name === 'string' && a.name.trim() !== '')
+          .map((a) => [a.name!.toLowerCase(), a.rank ?? 1])
+      );
 
-    const currentArts: { name: string; rank: number }[] = sanitizedState.artsCraftEntries ?? [];
-    const lockedArts: { name: string; rank: number }[] = lockedChoices.artsCraftEntries ?? [];
-    const lockedArtsMap = new Map(lockedArts.map((a: any) => [a.name.toLowerCase(), a.rank]));
-    for (const a of currentArts) {
-      const lkRank = lockedArtsMap.get(a.name.toLowerCase()) ?? 0;
-      const curCost = SKILL_RANK_CUMULATIVE_COSTS[a.rank] ?? 0;
-      const lkCost = SKILL_RANK_CUMULATIVE_COSTS[lkRank] ?? 0;
-      deltaSkillsCost += (curCost - lkCost);
-    }
-    const currentArtsSet = new Set(currentArts.map((a: any) => a.name.toLowerCase()));
-    for (const a of lockedArts) {
-      if (!currentArtsSet.has(a.name.toLowerCase())) {
-        deltaSkillsCost -= (SKILL_RANK_CUMULATIVE_COSTS[a.rank] ?? 0);
-      }
-    }
+    const currentAcadMap = toRankMap(currentAcademics);
+    const currentArtsMap = toRankMap(currentArts);
+
+    const hasSkillDecrease =
+      SKILLS.some((s) => (currentSkills[s.name] ?? 0) < (lockedSkills[s.name] ?? 0)) ||
+      lockedAcademics.some((la) => typeof la?.name === 'string' && (currentAcadMap.get(la.name.toLowerCase()) ?? 0) < (la.rank ?? 1)) ||
+      lockedArts.some((la) => typeof la?.name === 'string' && (currentArtsMap.get(la.name.toLowerCase()) ?? 0) < (la.rank ?? 1));
+
+    const currentSkillSummary = computeSkillPointsSummary(sanitizedState, BACKGROUNDS, ORIGINS, RACES);
+    const buildLockedBaseline = (levelOverride: number) =>
+      computeSkillPointsSummary(
+        {
+          ...sanitizedState,
+          level: levelOverride,
+          identity: {
+            ...(sanitizedState.identity ?? {}),
+            level: levelOverride,
+          },
+          skillRanks: lockedSkills,
+          academicsEntries: lockedAcademics,
+          artsCraftEntries: lockedArts,
+          skills: {
+            ...(sanitizedState.skills ?? {}),
+            skillRanks: lockedSkills,
+            academicsEntries: lockedAcademics,
+            artsCraftEntries: lockedArts,
+          },
+        },
+        BACKGROUNDS,
+        ORIGINS,
+        RACES
+      );
+
+    // Evaluate increases against the locked level so newly unlocked free skill pools cover new picks without refunding prior AP; evaluate decreases at the current level for the same reason.
+    const lockedSkillSummary = buildLockedBaseline(
+      hasSkillDecrease ? sanitizedState.level : (lockedChoices.level ?? sanitizedState.level)
+    );
+    const rawSkillDelta = currentSkillSummary.skillsSpent - lockedSkillSummary.skillsSpent;
+    const deltaSkillsCost = hasSkillDecrease ? rawSkillDelta : Math.max(0, rawSkillDelta);
 
     // 2. Calculate delta saves cost
     let deltaSavesCost = 0;

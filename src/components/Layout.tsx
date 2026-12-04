@@ -322,6 +322,7 @@ export const Layout: React.FC<LayoutProps> = ({
         <main className="main-content">
           {/* Top Action Bar in Main Builder View */}
           <div
+            className="main-top-action-bar"
             style={{
               display: 'flex',
               justifyContent: 'flex-end',
@@ -331,6 +332,23 @@ export const Layout: React.FC<LayoutProps> = ({
               borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
             }}
           >
+            {characterLevel > 1 && (
+              <button
+                type="button"
+                className="btn btn-secondary mobile-edit-mode-btn"
+                id="mobile-btn-toggle-edit-mode"
+                onClick={onToggleShowAllSteps}
+                style={{
+                  fontSize: '0.78rem',
+                  padding: '0.35rem 0.65rem',
+                  borderRadius: '6px',
+                  border: showAllSteps ? '1px solid var(--accent-gold, #f59e0b)' : '1px solid var(--border-subtle)',
+                  color: showAllSteps ? 'var(--accent-gold, #f59e0b)' : '#a0a5c0',
+                }}
+              >
+                {showAllSteps ? '🔒 Standard Progression Mode' : '🔓 Full Edit Mode (Unlock All)'}
+              </button>
+            )}
             <AutoSaveIndicator status={saveStatus} isCloud={isCloud} onRetry={onRetrySave} />
           </div>
 
@@ -359,7 +377,17 @@ export const Layout: React.FC<LayoutProps> = ({
             ✕
           </button>
         </div>
-        <CharacterSummaryPanel isDrawer onNavigateHome={onNavigateHome} onNavigateToStep={onNavigate} />
+        <CharacterSummaryPanel
+          isDrawer
+          onNavigateHome={() => {
+            setIsDrawerOpen(false);
+            onNavigateHome();
+          }}
+          onNavigateToStep={(step) => {
+            setIsDrawerOpen(false);
+            onNavigate(step);
+          }}
+        />
       </div>
       {/* Tooltip for locked steps */}
       <div id="nav-lock-tip" className="nav-lock-tip" />
