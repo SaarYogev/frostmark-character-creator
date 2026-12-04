@@ -1,12 +1,18 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useCharacter } from '../contexts/CharacterContext';
 import { ORIGINS } from '../data/origins';
-import { getAbilitiesForLevel, getAbilityById, ABILITIES } from '../data/abilities';
+import { getAbilitiesForLevel, getAbilityById } from '../data/abilities';
 import { CustomOrigin, AbilityItem } from '../types/AO';
 import { getAOChoiceDefinition } from '../data/aoChoices';
 import { CHARACTERISTICS } from '../data/constants';
 import FeatChoicePicker from './FeatChoicePicker';
 import { parseFeatChoice } from '../data/feats';
+import {
+  findAbilityAssignment,
+  findLowestOpenSlotForAbility,
+  getAbilityCompletionSummary,
+  getLockedAbilityFromState,
+} from '../logic/levelUp';
 
 const AOSelector: React.FC = () => {
   const { state, dispatch, editMode } = useCharacter();
@@ -29,7 +35,20 @@ const AOSelector: React.FC = () => {
   const [customAbilityFullDesc, setCustomAbilityFullDesc] = useState('');
 
   const currentLevel = state.identity?.level ?? 1;
-  const [activeLevelFilter, setActiveLevelFilter] = useState<number | 'all'>(currentLevel > 1 ? currentLevel : 'all');
+  const completionSummary = getAbilityCompletionSummary(state);
+  const hasLowerLevelMissing = completionSummary.levelsWithMissing.some((l) => l < currentLevel);
+  const [activeLevelFilter, setActiveLevelFilter] = useState<number | 'all'>(() =>
+    currentLevel > 1 ? (hasLowerLevelMissing ? 'all' : currentLevel) : 'all'
+  );
+  const [includeLowerPrimary, setIncludeLowerPrimary] = useState<Record<number, boolean>>({});
+  const [includeLowerSecondary, setIncludeLowerSecondary] = useState<Record<number, boolean>>({});
+  const prevLevelRef = useRef<number>(currentLevel);
+  useEffect(() => {
+    if (currentLevel > prevLevelRef.current) {
+      setActiveLevelFilter(hasLowerLevelMissing ? 'all' : currentLevel);
+    }
+    prevLevelRef.current = currentLevel;
+  }, [currentLevel, hasLowerLevelMissing]);
   const selectedAOs = state.ao?.selectedAOs ?? [];
   const customAOs = state.ao?.customAOs ?? [];
   const customAbilities = (state.ao as any)?.customAbilities ?? [];
@@ -128,15 +147,20 @@ const AOSelector: React.FC = () => {
 
     const nextCustomAbilities = [...customAbilities, newAbility];
 
-    dispatch({
-      type: 'SET_AO',
-      payload: {
-        customAbilities: nextCustomAbilities,
-      } as any,
-    });
+    const slot = findLowestOpenSlotForAbility(state, newAbility);
+    if (slot) {
+      const nextSelections = buildSelectionsWithLearnedAbility(newAbility, slot);
+      syncLevelSelections(nextSelections, { customAbilities: nextCustomAbilities });
+    } else {
+      dispatch({
+        type: 'SET_AO',
+        payload: {
+          customAbilities: nextCustomAbilities,
+        } as any,
+      });
+    }
 
-    // Automatically select newly created custom ability
-    handleSelectAbility(customAbilityLevel, customAbilitySlot, newAbility.id);
+    setSelectedAbilityForDetailId(newAbility.id);
 
     // Reset form
     setCustomAbilityLevel(null);
@@ -148,37 +172,32 @@ const AOSelector: React.FC = () => {
 
   const getLockedAbilityId = (lvl: number, slot: 'primary' | 'secondary'): string | undefined => {
     if (editMode) return undefined;
-    const isPrimarySlot = slot === 'primary';
-    const lockedSel = lockedLevelSelections[lvl];
-    const explicitLockedId = isPrimarySlot ? lockedSel?.primaryAbility : lockedSel?.secondaryAbility;
-    if (explicitLockedId) return explicitLockedId;
-    if (lvl < currentLevel) {
-      const currentLevelSel = (state.ao?.levelSelections ?? {})[lvl];
-      return isPrimarySlot ? currentLevelSel?.primaryAbility : currentLevelSel?.secondaryAbility;
-    }
-    return undefined;
+    return getLockedAbilityFromState(state, lvl, slot);
   };
 
-  const handleSelectAbility = (level: number, slot: 'primary' | 'secondary', abilityId: string) => {
-    const lockedAbilityId = getLockedAbilityId(level, slot);
+  const syncLevelSelections = (
+    nextSelections: Record<number | string, any>,
+    extraAOPayload?: Record<string, any>
+  ) => {
+    dispatch({
+      type: 'SET_AO',
+      payload: {
+        ...extraAOPayload,
+        levelSelections: nextSelections,
+      } as any,
+    });
+    dispatch({
+      type: 'SET_STATE',
+      payload: { levelSelections: nextSelections },
+    } as any);
+  };
 
-    /*
-     * If clicking the locked ability for this level, it cannot be deselected or changed in standard mode.
-     * Only full editMode allows changing a previously-locked selection.
-     */
-    if (!editMode && lockedAbilityId && lockedAbilityId === abilityId) {
-      setSelectedAbilityForDetailId(abilityId);
-      return;
-    }
-
-    /*
-     * In standard progression mode (!editMode), earlier level slots are locked milestones.
-     * Any unchosen ability selected from an earlier level is chosen as the currentLevel's slot.
-     */
-    const targetLevel = (!editMode && level < currentLevel) ? currentLevel : level;
-    const effectiveSlot = (targetLevel > 3) ? 'primary' : slot;
-    const isPrimarySlot = effectiveSlot === 'primary';
-
+  const buildSelectionsWithLearnedAbility = (
+    ability: AbilityItem,
+    target: { targetLevel: number; targetSlot: 'primary' | 'secondary' }
+  ): Record<number | string, any> => {
+    const { targetLevel, targetSlot } = target;
+    const isPrimarySlot = targetSlot === 'primary';
     const currentSelections = state.ao?.levelSelections ?? {};
     const levelSel = currentSelections[targetLevel] ?? {
       primaryAO: state.ao?.primaryAO || selectedAOs[0] || '',
@@ -187,104 +206,97 @@ const AOSelector: React.FC = () => {
       secondaryAbility: '',
     };
 
-    const isUnselecting = levelSel[isPrimarySlot ? 'primaryAbility' : 'secondaryAbility'] === abilityId;
-
-    // Prevent selecting an ability that has already been chosen in any other level or slot
-    if (!isUnselecting) {
-      const allLevelSelections = state.ao?.levelSelections ?? {};
-      const isAlreadyPickedElsewhere = Object.entries(allLevelSelections).some(([lvlStr, s]) => {
-        const otherLvl = parseInt(lvlStr, 10);
-        if (otherLvl === targetLevel) {
-          return isPrimarySlot ? s.secondaryAbility === abilityId : s.primaryAbility === abilityId;
-        }
-        return s.primaryAbility === abilityId || s.secondaryAbility === abilityId;
-      });
-      if (isAlreadyPickedElsewhere) {
-        return;
-      }
-
-      /*
-       * Master of Some and Jack of all Trades are mutually exclusive by design rules.
-       */
-      const lowerTarget = abilityId.toLowerCase();
-      const isPickingMaster = lowerTarget.includes('master-of-some') || lowerTarget.includes('master of some');
-      const isPickingJack = lowerTarget.includes('jack-of-all-trades') || lowerTarget.includes('jack of all trades');
-
-      const isMasterAlreadyPicked = Object.entries(allLevelSelections).some(([lvlStr, s]) => {
-        const otherLvl = parseInt(lvlStr, 10);
-        const p = String(s?.primaryAbility ?? '').toLowerCase();
-        const sc = String(s?.secondaryAbility ?? '').toLowerCase();
-        if (otherLvl === targetLevel) {
-          return isPrimarySlot ? sc.includes('master-of-some') : p.includes('master-of-some');
-        }
-        return p.includes('master-of-some') || sc.includes('master-of-some');
-      });
-
-      const isJackAlreadyPicked = Object.entries(allLevelSelections).some(([lvlStr, s]) => {
-        const otherLvl = parseInt(lvlStr, 10);
-        const p = String(s?.primaryAbility ?? '').toLowerCase();
-        const sc = String(s?.secondaryAbility ?? '').toLowerCase();
-        if (otherLvl === targetLevel) {
-          return isPrimarySlot ? sc.includes('jack-of-all-trades') : p.includes('jack-of-all-trades');
-        }
-        return p.includes('jack-of-all-trades') || sc.includes('jack-of-all-trades');
-      });
-
-      if (isPickingMaster && isJackAlreadyPicked) {
-        return;
-      }
-      if (isPickingJack && isMasterAlreadyPicked) {
-        return;
-      }
-    }
-
-    let updatedPrimaryAO = levelSel.primaryAO;
-    let updatedSecondaryAO = levelSel.secondaryAO;
-    if (isPrimarySlot && !isUnselecting) {
-      const chosenAbility = [...getInspectedAbilityList(), ...customAbilities].find((ab) => ab.id === abilityId);
-      if (chosenAbility?.origin) {
-        updatedPrimaryAO = chosenAbility.origin;
-      }
-    } else if (!isPrimarySlot && !isUnselecting) {
-      const chosenAbility = [...getInspectedAbilityList(), ...customAbilities].find((ab) => ab.id === abilityId);
-      if (chosenAbility?.origin) {
-        updatedSecondaryAO = chosenAbility.origin;
-      }
+    const preselectedUpgrade = currentSelections[ability.level]?.upgradeChoices?.[ability.id];
+    const nextUpgradeChoices = { ...(levelSel.upgradeChoices ?? {}) };
+    if (preselectedUpgrade && !nextUpgradeChoices[ability.id]) {
+      nextUpgradeChoices[ability.id] = preselectedUpgrade;
     }
 
     const nextLevelSel = {
       ...levelSel,
-      primaryAO: updatedPrimaryAO,
-      secondaryAO: updatedSecondaryAO,
-      [isPrimarySlot ? 'primaryAbility' : 'secondaryAbility']: isUnselecting ? '' : abilityId,
+      primaryAO: isPrimarySlot && ability.origin ? ability.origin : levelSel.primaryAO,
+      secondaryAO: !isPrimarySlot && ability.origin ? ability.origin : levelSel.secondaryAO,
+      [isPrimarySlot ? 'primaryAbility' : 'secondaryAbility']: ability.id,
+      ...(Object.keys(nextUpgradeChoices).length > 0 ? { upgradeChoices: nextUpgradeChoices } : {}),
     };
 
-    dispatch({
-      type: 'SET_AO',
-      payload: {
-        levelSelections: {
-          ...currentSelections,
-          [targetLevel]: nextLevelSel,
-        },
-      },
-    });
+    const nextSelections: Record<number | string, any> = {
+      ...currentSelections,
+      [targetLevel]: nextLevelSel,
+    };
 
-    // Mirror to top-level levelSelections for legacy state helpers
-    dispatch({
-      type: 'SET_STATE',
-      payload: {
-        levelSelections: {
-          ...currentSelections,
-          [targetLevel]: nextLevelSel,
-        },
-      },
-    } as any);
+    // Migrate any pre-learn sub-choice picked while inspecting at ability.level into its assigned slot.
+    if (preselectedUpgrade && ability.level !== targetLevel && currentSelections[ability.level]?.upgradeChoices) {
+      const cleanedOriginUpgrades = { ...currentSelections[ability.level].upgradeChoices };
+      delete cleanedOriginUpgrades[ability.id];
+      nextSelections[ability.level] = {
+        ...currentSelections[ability.level],
+        upgradeChoices: cleanedOriginUpgrades,
+      };
+    }
 
-    setSelectedAbilityForDetailId(abilityId);
+    return nextSelections;
   };
 
-  const getInspectedAbilityList = (): AbilityItem[] => {
-    return ABILITIES;
+  const getExclusiveConflict = (ability: Pick<AbilityItem, 'id' | 'name'>): string => {
+    const lowerId = String(ability.id || '').toLowerCase();
+    const lowerName = String(ability.name || '').toLowerCase();
+    const isJack = lowerId.includes('jack-of-all-trades') || lowerName.includes('jack of all trades');
+    const isMaster = lowerId.includes('master-of-some') || lowerName.includes('master of some');
+    if (!isJack && !isMaster) return '';
+
+    const allSelections = state.ao?.levelSelections ?? {};
+    const pickedIds = Object.values(allSelections).flatMap((s: any) => [
+      String(s?.primaryAbility ?? '').toLowerCase(),
+      String(s?.secondaryAbility ?? '').toLowerCase(),
+    ]);
+
+    if (isJack && pickedIds.some((id) => id.includes('master-of-some'))) {
+      return 'Cannot pick Jack of all Trades: Master of Some is already selected.';
+    }
+    if (isMaster && pickedIds.some((id) => id.includes('jack-of-all-trades'))) {
+      return 'Cannot pick Master of Some: Jack of all Trades is already selected.';
+    }
+    return '';
+  };
+
+  const handleLearnAbility = (ability: AbilityItem) => {
+    if (findAbilityAssignment(state, ability.id)) return;
+    if (getExclusiveConflict(ability)) return;
+
+    const target = findLowestOpenSlotForAbility(state, ability);
+    if (!target) return;
+
+    syncLevelSelections(buildSelectionsWithLearnedAbility(ability, target));
+    setSelectedAbilityForDetailId(ability.id);
+  };
+
+  const handleForgetAbility = (abilityId: string) => {
+    const assignment = findAbilityAssignment(state, abilityId);
+    if (!assignment) return;
+
+    const lockedId = getLockedAbilityId(assignment.level, assignment.slot);
+    if (!editMode && lockedId && lockedId === abilityId) {
+      return;
+    }
+
+    const currentSelections = state.ao?.levelSelections ?? {};
+    const levelSel = currentSelections[assignment.level];
+    if (!levelSel) return;
+
+    const nextUpgrades = { ...(levelSel.upgradeChoices ?? {}) };
+    delete nextUpgrades[abilityId];
+
+    const nextLevelSel = {
+      ...levelSel,
+      [assignment.slot === 'primary' ? 'primaryAbility' : 'secondaryAbility']: '',
+      ...(levelSel.upgradeChoices ? { upgradeChoices: nextUpgrades } : {}),
+    };
+
+    syncLevelSelections({
+      ...currentSelections,
+      [assignment.level]: nextLevelSel,
+    });
   };
 
   const allPoolOrigins = [...ORIGINS, ...customAOs];
@@ -308,6 +320,221 @@ const AOSelector: React.FC = () => {
 
   const activeDetailId = selectedAbilityForDetailId ?? firstSelectedAbilityId;
   const inspectedAbility = getInspectedAbility(activeDetailId);
+
+  const learnedAbilitiesList = React.useMemo(() => {
+    const levelSelections = state.ao?.levelSelections ?? {};
+    const list: {
+      id: string;
+      name: string;
+      origin: string;
+      sourceLevel: number;
+      assignedLevel: number;
+      slot: 'primary' | 'secondary';
+      isLocked: boolean;
+      upgradeChoice: string;
+    }[] = [];
+
+    for (let lvl = 1; lvl <= currentLevel; lvl++) {
+      const sel = levelSelections[lvl];
+      if (!sel) continue;
+      for (const slot of ['primary', 'secondary'] as const) {
+        if (slot === 'secondary' && lvl > 3) continue;
+        const abId = slot === 'primary' ? sel.primaryAbility : sel.secondaryAbility;
+        if (!abId) continue;
+        const ab = getInspectedAbility(abId);
+        const lockedId = getLockedAbilityId(lvl, slot);
+        list.push({
+          id: abId,
+          name: ab?.name ?? abId,
+          origin: ab?.origin ?? (slot === 'primary' ? sel.primaryAO : sel.secondaryAO) ?? '',
+          sourceLevel: ab?.level ?? lvl,
+          assignedLevel: lvl,
+          slot,
+          isLocked: Boolean(!editMode && lockedId && lockedId === abId),
+          upgradeChoice: sel.upgradeChoices?.[abId] || '',
+        });
+      }
+    }
+    return list;
+  }, [state.ao?.levelSelections, state.lockedChoices, currentLevel, editMode, customAbilities]);
+
+  const renderAbilityGridCard = (
+    ab: AbilityItem,
+    lvl: number,
+    slot: 'primary' | 'secondary',
+    allPickedAbilities: Map<string, { level: number; slot: 'Primary' | 'Secondary' }>
+  ) => {
+    const pickedInfo = allPickedAbilities.get(ab.id);
+    const assignedSlot: 'primary' | 'secondary' =
+      pickedInfo?.slot === 'Secondary' ? 'secondary' : 'primary';
+    const isLearned = Boolean(pickedInfo);
+    const isLocked = Boolean(
+      pickedInfo &&
+        !editMode &&
+        getLockedAbilityId(pickedInfo.level, assignedSlot) === ab.id
+    );
+    const isInspected = activeDetailId === ab.id;
+    const conflictReason = !isLearned ? getExclusiveConflict(ab) : '';
+    const isExclusiveConflict = Boolean(conflictReason);
+    const isDisabled = isExclusiveConflict;
+
+    const cardTitle = isLocked
+      ? 'Ability was learned at a previous level and is locked. Enable Full Edit Mode to forget.'
+      : isExclusiveConflict
+      ? conflictReason
+      : isLearned
+      ? `Learned at Level ${pickedInfo?.level} (${pickedInfo?.slot}). Click to inspect or forget.`
+      : 'Click to inspect and learn this ability.';
+
+    return (
+      <React.Fragment key={ab.id}>
+        <div
+          className={`ability-card card-option ${isLearned ? 'selected' : ''} ${isInspected ? 'inspected' : ''} ${isDisabled ? 'disabled' : ''}`}
+          data-ability-id={ab.id}
+          data-level={lvl}
+          data-slot={slot}
+          title={cardTitle}
+          onClick={() => {
+            if (isDisabled) return;
+            setSelectedAbilityForDetailId(ab.id);
+          }}
+          style={{ cursor: isDisabled ? 'not-allowed' : 'pointer', opacity: isDisabled ? 0.5 : 1 }}
+        >
+          <div className="ability-card-header">
+            <span className="ability-origin-tag">
+              {ab.level !== lvl ? `${ab.origin} (Lvl ${ab.level})` : ab.origin}
+            </span>
+            {isLocked && <span className="selected-badge"> 🔒 Locked</span>}
+            {!isLocked && isLearned && (
+              <span className="selected-badge">
+                {pickedInfo?.level === lvl ? ' ✓ Learned' : ` ✓ Learned (Lvl ${pickedInfo?.level})`}
+              </span>
+            )}
+            {isExclusiveConflict && (
+              <span className="selected-badge" style={{ color: '#eb5e55', background: 'rgba(235, 94, 85, 0.15)' }}>
+                ⚠️ Incompatible
+              </span>
+            )}
+          </div>
+          <h4 className="ability-card-title">{ab.name}</h4>
+        </div>
+        {isInspected && (
+          <div className="mobile-inline-ao-detail" style={{ gridColumn: '1 / -1', marginBottom: '0.5rem' }}>
+            {renderAODetailContent(ab)}
+          </div>
+        )}
+      </React.Fragment>
+    );
+  };
+
+  const renderCrossLevelSelectedCard = (
+    lvl: number,
+    slot: 'primary' | 'secondary',
+    selectedId: string,
+    abilitiesAtLevel: AbilityItem[]
+  ) => {
+    if (!selectedId || abilitiesAtLevel.some((a) => a.id === selectedId)) {
+      return null;
+    }
+    const chosenAb = getInspectedAbility(selectedId);
+    if (!chosenAb) return null;
+
+    const isInspected = activeDetailId === chosenAb.id;
+    const lockedId = getLockedAbilityId(lvl, slot);
+    const isLocked = Boolean(lockedId && chosenAb.id === lockedId);
+
+    return (
+      <React.Fragment key={chosenAb.id}>
+        <div
+          className={`ability-card card-option selected ${isInspected ? 'inspected' : ''}`}
+          data-ability-id={chosenAb.id}
+          data-level={lvl}
+          data-slot={slot}
+          title={isLocked ? 'Ability was learned at a previous level and is locked. Enable Full Edit Mode to forget.' : ''}
+          onClick={() => setSelectedAbilityForDetailId(chosenAb.id)}
+          style={{ cursor: 'pointer' }}
+        >
+          <div className="ability-card-header">
+            <span className="ability-origin-tag">
+              {chosenAb.origin} (Lvl {chosenAb.level})
+            </span>
+            {isLocked ? (
+              <span className="selected-badge"> 🔒 Locked</span>
+            ) : (
+              <span className="selected-badge"> ✓ Learned</span>
+            )}
+          </div>
+          <h4 className="ability-card-title">{chosenAb.name}</h4>
+        </div>
+        {isInspected && (
+          <div className="mobile-inline-ao-detail" style={{ gridColumn: '1 / -1', marginBottom: '0.5rem' }}>
+            {renderAODetailContent(chosenAb)}
+          </div>
+        )}
+      </React.Fragment>
+    );
+  };
+
+  const renderAbilityLearnControls = (abilityTarget: AbilityItem) => {
+    const assignment = findAbilityAssignment(state, abilityTarget.id);
+    const isLearned = Boolean(assignment);
+    const isLocked = Boolean(
+      assignment &&
+        !editMode &&
+        getLockedAbilityId(assignment.level, assignment.slot) === abilityTarget.id
+    );
+    const lowestTarget = !isLearned ? findLowestOpenSlotForAbility(state, abilityTarget) : null;
+    const conflictReason = !isLearned ? getExclusiveConflict(abilityTarget) : '';
+    const slotLabel = abilityTarget.selection === 'Secondary' ? 'Secondary' : 'Primary';
+    const learnDisabledReason = conflictReason
+      ? conflictReason
+      : !isLearned && !lowestTarget
+      ? `No open ${slotLabel} slot available for Level ${abilityTarget.level}${slotLabel === 'Primary' ? `–${currentLevel}` : '–3'}. Forget an existing ${slotLabel} ability first.`
+      : '';
+
+    return (
+      <div className="ability-detail-actions" style={{ marginTop: '1.25rem' }}>
+        {isLearned ? (
+          <button
+            type="button"
+            className={`btn ${isLocked ? 'btn-secondary' : 'btn-danger'} learn-ability-btn`}
+            data-ability-action="forget"
+            data-ability-id={abilityTarget.id}
+            disabled={isLocked}
+            title={isLocked ? 'Ability was learned at a previous level and is locked. Enable Full Edit Mode to forget.' : ''}
+            onClick={() => handleForgetAbility(abilityTarget.id)}
+            style={{ width: '100%', justifyContent: 'center' }}
+          >
+            {isLocked ? '🔒 Locked (Previous Level)' : 'Forget Ability'}
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn btn-primary learn-ability-btn"
+            data-ability-action="learn"
+            data-ability-id={abilityTarget.id}
+            disabled={!lowestTarget || Boolean(conflictReason)}
+            title={learnDisabledReason}
+            onClick={() => handleLearnAbility(abilityTarget)}
+            style={{ width: '100%', justifyContent: 'center' }}
+          >
+            Learn Ability
+          </button>
+        )}
+        {!isLearned && lowestTarget && !conflictReason && (
+          <div style={{ fontSize: '0.78rem', color: '#34d399', marginTop: '0.45rem', textAlign: 'center' }}>
+            Uses lowest open slot: Level {lowestTarget.targetLevel}{' '}
+            {lowestTarget.targetSlot === 'primary' ? 'Primary' : 'Secondary'}
+          </div>
+        )}
+        {learnDisabledReason && (
+          <div className="btn-error-tooltip" style={{ color: '#eb5e55', fontSize: '0.8rem', marginTop: '0.45rem', textAlign: 'center' }}>
+            {learnDisabledReason}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const renderAODetailContent = (abilityTarget: AbilityItem | null) => {
     if (!abilityTarget) {
@@ -335,9 +562,9 @@ const AOSelector: React.FC = () => {
     }
 
     const isCurrentlySelected = Boolean(selectedLevel);
-    const choiceValue = selectedLevel
-      ? state.ao?.levelSelections?.[selectedLevel]?.upgradeChoices?.[abilityTarget.id] || ''
-      : '';
+    const choiceLevel = selectedLevel || abilityTarget.level;
+    const choiceValue =
+      state.ao?.levelSelections?.[choiceLevel]?.upgradeChoices?.[abilityTarget.id] || '';
     const isChoiceLocked = !editMode && selectedLevel !== null && Boolean(lockedLevelSelections[selectedLevel]?.upgradeChoices?.[abilityTarget.id]);
 
     const isUpgrade =
@@ -647,6 +874,9 @@ const AOSelector: React.FC = () => {
             />
           </div>
         )}
+
+        {/* Learn / Forget Action */}
+        {renderAbilityLearnControls(abilityTarget)}
       </div>
     );
   };
@@ -841,8 +1071,120 @@ const AOSelector: React.FC = () => {
             gridColumns = 'minmax(280px, 3.5fr) minmax(580px, 6.5fr)';
           }
 
+          const usedPrimaryCount = learnedAbilitiesList.filter((item) => item.slot === 'primary').length;
+          const usedSecondaryCount = learnedAbilitiesList.filter((item) => item.slot === 'secondary').length;
+          const totalSecondarySlots = Math.min(3, currentLevel);
+
           return (
-            <div className="ao-main-layout" style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: '1.5rem', marginTop: '1.5rem' }}>
+            <>
+              <div
+                className="learned-abilities-box"
+                style={{
+                  background: 'rgba(255, 255, 255, 0.02)',
+                  border: '1px solid var(--border-color)',
+                  borderRadius: '8px',
+                  padding: '1rem',
+                  marginTop: '1.25rem',
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: '0.5rem',
+                    marginBottom: '0.75rem',
+                    paddingBottom: '0.5rem',
+                    borderBottom: '1px solid var(--border-color)',
+                  }}
+                >
+                  <h4 style={{ margin: 0, color: '#a0a5c0', fontSize: '0.92rem' }}>
+                    Learned Abilities ({learnedAbilitiesList.length})
+                  </h4>
+                  <div style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap', fontSize: '0.8rem', color: '#cbd5e1' }}>
+                    <span>
+                      Primary Slots: <strong>{usedPrimaryCount} / {currentLevel}</strong>
+                    </span>
+                    <span>
+                      Secondary Slots (Lv 1–3): <strong>{usedSecondaryCount} / {totalSecondarySlots}</strong>
+                    </span>
+                  </div>
+                </div>
+                {learnedAbilitiesList.length === 0 ? (
+                  <span style={{ color: '#606580', fontStyle: 'italic', fontSize: '0.85rem' }}>
+                    None learned yet. Click any ability below to inspect and click Learn Ability.
+                  </span>
+                ) : (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.5rem' }}>
+                    {learnedAbilitiesList.map((item) => (
+                      <div
+                        key={item.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.4rem',
+                          background: activeDetailId === item.id ? 'rgba(108, 141, 255, 0.25)' : 'rgba(108, 141, 255, 0.12)',
+                          border: '1px solid var(--border-active)',
+                          padding: '0.28rem 0.6rem',
+                          borderRadius: '6px',
+                          fontSize: '0.8rem',
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedAbilityForDetailId(item.id);
+                            if (typeof window !== 'undefined' && window.innerWidth <= 768) {
+                              setIsMobileSheetOpen(true);
+                            }
+                          }}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: '#fff',
+                            cursor: 'pointer',
+                            padding: 0,
+                            font: 'inherit',
+                            textAlign: 'left',
+                          }}
+                        >
+                          <strong>{item.name}</strong>{' '}
+                          <small style={{ opacity: 0.78 }}>
+                            (Lvl {item.assignedLevel} {item.slot === 'primary' ? 'Primary' : 'Secondary'}
+                            {item.sourceLevel !== item.assignedLevel ? ` · from Lvl ${item.sourceLevel}` : ''})
+                          </small>
+                          {item.upgradeChoice && (
+                            <span style={{ marginLeft: '0.35rem', color: 'var(--accent-gold)', fontSize: '0.75rem' }}>
+                              [{item.upgradeChoice}]
+                            </span>
+                          )}
+                        </button>
+                        {item.isLocked && <span title="Locked from a previous level">🔒</span>}
+                        <button
+                          type="button"
+                          aria-label={`Forget ${item.name}`}
+                          disabled={item.isLocked}
+                          onClick={() => handleForgetAbility(item.id)}
+                          title={item.isLocked ? 'Ability was learned at a previous level and is locked. Enable Full Edit Mode to forget.' : 'Forget ability'}
+                          style={{
+                            background: 'transparent',
+                            border: 'none',
+                            color: item.isLocked ? 'rgba(160, 165, 192, 0.4)' : '#eb5e55',
+                            cursor: item.isLocked ? 'not-allowed' : 'pointer',
+                            fontSize: '0.78rem',
+                            padding: '0 2px',
+                          }}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="ao-main-layout" style={{ display: 'grid', gridTemplateColumns: gridColumns, gap: '1.5rem', marginTop: '1.25rem' }}>
             {/* Left: Level Selections */}
             <div className="ao-levels-column" style={{ flex: 1 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.75rem', marginBottom: '1rem' }}>
@@ -857,20 +1199,83 @@ const AOSelector: React.FC = () => {
                     >
                       All (1–{currentLevel})
                     </button>
-                    {Array.from({ length: currentLevel }, (_, idx) => idx + 1).map((lvl) => (
-                      <button
-                        key={lvl}
-                        type="button"
-                        className={`btn btn-sm ${activeLevelFilter === lvl ? 'btn-primary' : 'btn-secondary'}`}
-                        style={{ fontSize: '0.75rem', padding: '0.2rem 0.55rem' }}
-                        onClick={() => setActiveLevelFilter(lvl)}
-                      >
-                        Lvl {lvl}
-                      </button>
-                    ))}
+                    {Array.from({ length: currentLevel }, (_, idx) => idx + 1).map((lvl) => {
+                      const isMissing = completionSummary.levelsWithMissing.includes(lvl);
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          data-missing={isMissing ? 'true' : 'false'}
+                          title={isMissing ? `Level ${lvl} has unselected abilities` : `Level ${lvl} complete`}
+                          className={`btn btn-sm ${activeLevelFilter === lvl ? 'btn-primary' : 'btn-secondary'}`}
+                          style={{
+                            fontSize: '0.75rem',
+                            padding: '0.2rem 0.55rem',
+                            borderColor: isMissing && activeLevelFilter !== lvl ? 'rgba(245, 158, 11, 0.7)' : undefined,
+                            color: isMissing && activeLevelFilter !== lvl ? '#fbbf24' : undefined,
+                          }}
+                          onClick={() => setActiveLevelFilter(lvl)}
+                        >
+                          Lvl {lvl}
+                        </button>
+                      );
+                    })}
                   </div>
                 )}
               </div>
+
+              {completionSummary.totalMissingSlots > 0 && (
+                <div
+                  className="ao-missing-banner"
+                  style={{
+                    background: 'rgba(245, 158, 11, 0.12)',
+                    border: '1px solid rgba(245, 158, 11, 0.45)',
+                    borderRadius: '8px',
+                    padding: '0.85rem 1rem',
+                    marginBottom: '1rem',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem', marginBottom: '0.4rem' }}>
+                    <strong style={{ color: '#fbbf24', fontSize: '0.9rem' }}>
+                      ⚠️ Missing Origin Ability Selections ({completionSummary.totalMissingSlots} remaining)
+                    </strong>
+                    {activeLevelFilter !== 'all' && completionSummary.levelsWithMissing.length > 1 && (
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontSize: '0.75rem', padding: '0.2rem 0.55rem' }}
+                        onClick={() => setActiveLevelFilter('all')}
+                      >
+                        Show All Missing Levels
+                      </button>
+                    )}
+                  </div>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.4rem' }}>
+                    {completionSummary.missingLevels.map((m) => {
+                      const missingParts = [
+                        m.missingPrimary ? 'Primary' : '',
+                        m.missingSecondary ? 'Secondary' : '',
+                      ].filter(Boolean).join(' & ');
+                      return (
+                        <button
+                          key={m.level}
+                          type="button"
+                          className="btn btn-secondary btn-sm"
+                          style={{
+                            fontSize: '0.75rem',
+                            padding: '0.2rem 0.55rem',
+                            borderColor: 'rgba(245, 158, 11, 0.4)',
+                            color: '#fde68a',
+                          }}
+                          onClick={() => setActiveLevelFilter(m.level)}
+                        >
+                          Lvl {m.level} ({missingParts})
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="ao-levels-accordion">
                 {Array.from({ length: currentLevel }, (_, idx) => idx + 1)
@@ -895,22 +1300,22 @@ const AOSelector: React.FC = () => {
                     }
                   });
 
-                  const premadePrimary = selectedAOs.flatMap((ao) => getAbilitiesForLevel(lvl, 'Primary', ao));
-                  const premadeSecondary = isSecondaryAllowed
-                    ? selectedAOs.flatMap((ao) => getAbilitiesForLevel(lvl, 'Secondary', ao))
-                    : [];
+                  const showLowerPrimary = Boolean(includeLowerPrimary[lvl]);
+                  const showLowerSecondary = Boolean(includeLowerSecondary[lvl]);
 
-                  const customPrimary = customAbilities.filter(
-                    (a: AbilityItem) => a.level === lvl && a.selection === 'Primary' && selectedAOs.includes(a.origin)
-                  );
-                  const customSecondary = isSecondaryAllowed
-                    ? customAbilities.filter(
-                        (a: AbilityItem) => a.level === lvl && a.selection === 'Secondary' && selectedAOs.includes(a.origin)
-                      )
-                    : [];
+                  const getAbilitiesForSlot = (slotType: 'Primary' | 'Secondary', includeLower: boolean): AbilityItem[] => {
+                    const levels = includeLower
+                      ? Array.from({ length: lvl }, (_, i) => lvl - i)
+                      : [lvl];
+                    const premade = levels.flatMap((l) => selectedAOs.flatMap((ao) => getAbilitiesForLevel(l, slotType, ao)));
+                    const custom = customAbilities.filter(
+                      (a: AbilityItem) => levels.includes(a.level) && a.selection === slotType && selectedAOs.includes(a.origin)
+                    );
+                    return [...premade, ...custom];
+                  };
 
-                  const primaryAbilities = [...premadePrimary, ...customPrimary];
-                  const secondaryAbilities = [...premadeSecondary, ...customSecondary];
+                  const primaryAbilities = getAbilitiesForSlot('Primary', showLowerPrimary);
+                  const secondaryAbilities = isSecondaryAllowed ? getAbilitiesForSlot('Secondary', showLowerSecondary) : [];
 
                   return (
                     <div className="ao-level-card info-card" key={lvl} style={{ marginBottom: '1.5rem' }}>
@@ -939,9 +1344,23 @@ const AOSelector: React.FC = () => {
                         <div className="ao-ability-group">
                           <div
                             className="ao-ability-group-title"
-                            style={{ marginBottom: '0.5rem' }}
+                            style={{ marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}
                           >
                             <span style={{ fontWeight: 'bold' }}>Primary Ability Choices</span>
+                            {lvl > 1 && (
+                              <button
+                                type="button"
+                                className={`btn btn-sm ${showLowerPrimary ? 'btn-primary' : 'btn-secondary'}`}
+                                style={{ fontSize: '0.72rem', padding: '0.18rem 0.5rem' }}
+                                onClick={() =>
+                                  setIncludeLowerPrimary((prev) => ({ ...prev, [lvl]: !prev[lvl] }))
+                                }
+                              >
+                                {showLowerPrimary
+                                  ? `Hide Lvl 1${lvl > 2 ? `–${lvl - 1}` : ''} Primary`
+                                  : `+ Include Lvl 1${lvl > 2 ? `–${lvl - 1}` : ''} Primary`}
+                              </button>
+                            )}
                           </div>
 
                           {/* Inline Custom Primary Ability Form */}
@@ -1038,103 +1457,8 @@ const AOSelector: React.FC = () => {
                                 </div>
                               );
                             })()}
-                            {(() => {
-                              if (sel.primaryAbility && !primaryAbilities.some((a: any) => a.id === sel.primaryAbility)) {
-                                const chosenAb = getInspectedAbility(sel.primaryAbility);
-                                if (chosenAb) {
-                                  const isInspected = activeDetailId === chosenAb.id;
-                                  return (
-                                    <React.Fragment key={chosenAb.id}>
-                                      <div
-                                        className={`ability-card card-option selected ${isInspected ? 'inspected' : ''}`}
-                                        data-ability-id={chosenAb.id}
-                                        data-level={lvl}
-                                        data-slot="primary"
-                                        onClick={() => {
-                                          handleSelectAbility(lvl, 'primary', chosenAb.id);
-                                          setSelectedAbilityForDetailId(null);
-                                        }}
-                                        style={{ cursor: 'pointer' }}
-                                      >
-                                        <div className="ability-card-header">
-                                          <span className="ability-origin-tag">
-                                            {chosenAb.origin} (Lvl {chosenAb.level})
-                                          </span>
-                                          <span className="selected-badge"> ✓ Selected</span>
-                                        </div>
-                                        <h4 className="ability-card-title">{chosenAb.name}</h4>
-                                      </div>
-                                      {isInspected && (
-                                        <div className="mobile-inline-ao-detail" style={{ gridColumn: '1 / -1', marginBottom: '0.5rem' }}>
-                                          {renderAODetailContent(chosenAb)}
-                                        </div>
-                                      )}
-                                    </React.Fragment>
-                                  );
-                                }
-                              }
-                              return null;
-                            })()}
-                            {primaryAbilities.map((ab: any) => {
-                                const lockedPrimaryId = getLockedAbilityId(lvl, 'primary');
-                                const isLocked = Boolean(lockedPrimaryId && ab.id === lockedPrimaryId);
-                                const isPickedThisLevel = sel.primaryAbility === ab.id;
-                                const isInspected = activeDetailId === ab.id;
-                                const pickedInfo = allPickedAbilities.get(ab.id);
-                                const isPickedForCurrentLevel = Boolean(
-                                  pickedInfo &&
-                                  pickedInfo.level === currentLevel &&
-                                  pickedInfo.slot === 'Primary' &&
-                                  currentLevel !== lvl
-                                );
-                                const isPickedElsewhere = Boolean(
-                                  pickedInfo &&
-                                  (pickedInfo.level !== lvl || pickedInfo.slot !== 'Primary') &&
-                                  !isPickedForCurrentLevel
-                                );
-                                const isSelected = isPickedThisLevel || isPickedForCurrentLevel;
-                                const isDisabled = isPickedElsewhere;
-
-                                const cardTitle = isLocked
-                                  ? 'Ability was locked at a previous level. Enable Full Edit Mode to change.'
-                                  : isPickedElsewhere
-                                  ? `Already selected at Level ${pickedInfo?.level} (${pickedInfo?.slot})`
-                                  : '';
-
-                                return (
-                                  <React.Fragment key={ab.id}>
-                                    <div
-                                      className={`ability-card card-option ${isSelected ? 'selected' : ''} ${isInspected ? 'inspected' : ''} ${isDisabled ? 'disabled' : ''}`}
-                                      data-ability-id={ab.id}
-                                      data-level={lvl}
-                                      data-slot="primary"
-                                      title={cardTitle}
-                                      onClick={() => {
-                                        if (isDisabled) return;
-                                        handleSelectAbility(lvl, 'primary', ab.id);
-                                        setSelectedAbilityForDetailId(isSelected && !isLocked ? null : ab.id);
-                                      }}
-                                      style={{ cursor: isDisabled ? 'not-allowed' : 'pointer', opacity: isDisabled ? 0.5 : 1 }}
-                                    >
-                                      <div className="ability-card-header">
-                                        <span className="ability-origin-tag">
-                                          {ab.origin}
-                                        </span>
-                                        {isLocked && <span className="selected-badge"> 🔒 Locked</span>}
-                                        {!isLocked && isPickedThisLevel && <span className="selected-badge"> ✓ Selected</span>}
-                                        {isPickedForCurrentLevel && <span className="selected-badge"> ✓ Selected (Lvl {currentLevel})</span>}
-                                        {isPickedElsewhere && <span className="selected-badge" style={{ color: 'var(--text-secondary)' }}>Lvl {pickedInfo?.level}</span>}
-                                      </div>
-                                      <h4 className="ability-card-title">{ab.name}</h4>
-                                    </div>
-                                    {isInspected && (
-                                      <div className="mobile-inline-ao-detail" style={{ gridColumn: '1 / -1', marginBottom: '0.5rem' }}>
-                                        {renderAODetailContent(ab)}
-                                      </div>
-                                    )}
-                                  </React.Fragment>
-                                );
-                            })}
+                            {renderCrossLevelSelectedCard(lvl, 'primary', sel.primaryAbility, primaryAbilities)}
+                            {primaryAbilities.map((ab: any) => renderAbilityGridCard(ab, lvl, 'primary', allPickedAbilities))}
                           </div>
                         </div>
 
@@ -1143,9 +1467,23 @@ const AOSelector: React.FC = () => {
                           <div className="ao-ability-group" style={{ marginTop: '1.25rem' }}>
                             <div
                               className="ao-ability-group-title"
-                              style={{ marginBottom: '0.5rem' }}
+                              style={{ marginBottom: '0.5rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}
                             >
                               <span style={{ fontWeight: 'bold' }}>Secondary Ability Choices</span>
+                              {lvl > 1 && (
+                                <button
+                                  type="button"
+                                  className={`btn btn-sm ${showLowerSecondary ? 'btn-primary' : 'btn-secondary'}`}
+                                  style={{ fontSize: '0.72rem', padding: '0.18rem 0.5rem' }}
+                                  onClick={() =>
+                                    setIncludeLowerSecondary((prev) => ({ ...prev, [lvl]: !prev[lvl] }))
+                                  }
+                                >
+                                  {showLowerSecondary
+                                    ? `Hide Lvl 1${lvl > 2 ? `–${lvl - 1}` : ''} Secondary`
+                                    : `+ Include Lvl 1${lvl > 2 ? `–${lvl - 1}` : ''} Secondary`}
+                                </button>
+                              )}
                             </div>
 
                             {/* Inline Custom Secondary Ability Form */}
@@ -1242,132 +1580,11 @@ const AOSelector: React.FC = () => {
                                   </div>
                                 );
                               })()}
-                              {(() => {
-                                if (sel.secondaryAbility && !secondaryAbilities.some((a: any) => a.id === sel.secondaryAbility)) {
-                                  const chosenAb = getInspectedAbility(sel.secondaryAbility);
-                                  if (chosenAb) {
-                                    const isInspected = activeDetailId === chosenAb.id;
-                                    return (
-                                      <React.Fragment key={chosenAb.id}>
-                                        <div
-                                          className={`ability-card card-option selected ${isInspected ? "inspected" : ""}`}
-                                          data-ability-id={chosenAb.id}
-                                          data-level={lvl}
-                                          data-slot="secondary"
-                                          onClick={() => {
-                                            handleSelectAbility(lvl, "secondary", chosenAb.id);
-                                            setSelectedAbilityForDetailId(null);
-                                          }}
-                                          style={{ cursor: "pointer" }}
-                                        >
-                                          <div className="ability-card-header">
-                                            <span className="ability-origin-tag">
-                                              {chosenAb.origin} (Lvl {chosenAb.level})
-                                            </span>
-                                            <span className="selected-badge"> ✓ Selected</span>
-                                          </div>
-                                          <h4 className="ability-card-title">{chosenAb.name}</h4>
-                                        </div>
-                                        {isInspected && (
-                                          <div className="mobile-inline-ao-detail" style={{ gridColumn: "1 / -1", marginBottom: "0.5rem" }}>
-                                            {renderAODetailContent(chosenAb)}
-                                          </div>
-                                        )}
-                                      </React.Fragment>
-                                    );
-                                  }
-                                }
-                                return null;
-                              })()}
+                              {renderCrossLevelSelectedCard(lvl, 'secondary', sel.secondaryAbility, secondaryAbilities)}
                               {secondaryAbilities.length === 0 ? (
                                 <div className="no-abilities">No secondary abilities found for level {lvl} in pool</div>
                               ) : (
-                                secondaryAbilities.map((ab: any) => {
-                                  const lockedSecondaryId = getLockedAbilityId(lvl, 'secondary');
-                                  const isLocked = Boolean(lockedSecondaryId && ab.id === lockedSecondaryId);
-                                  const isPickedThisLevel = sel.secondaryAbility === ab.id;
-                                  const isInspected = activeDetailId === ab.id;
-                                  const pickedInfo = allPickedAbilities.get(ab.id);
-                                  const isPickedForCurrentLevel = Boolean(
-                                    pickedInfo &&
-                                    pickedInfo.level === currentLevel &&
-                                    pickedInfo.slot === "Secondary" &&
-                                    currentLevel !== lvl
-                                  );
-                                  const isPickedElsewhere = Boolean(
-                                    pickedInfo &&
-                                    (pickedInfo.level !== lvl || pickedInfo.slot !== "Secondary") &&
-                                    !isPickedForCurrentLevel
-                                  );
-
-                                  const lowerAbId = String(ab.id || '').toLowerCase();
-                                  const lowerAbName = String(ab.name || '').toLowerCase();
-                                  const isJack = lowerAbId.includes('jack-of-all-trades') || lowerAbName.includes('jack of all trades');
-                                  const isMaster = lowerAbId.includes('master-of-some') || lowerAbName.includes('master of some');
-
-                                  const isMasterPicked = Array.from(allPickedAbilities.keys()).some((id) => id.includes('master-of-some'));
-                                  const isJackPicked = Array.from(allPickedAbilities.keys()).some((id) => id.includes('jack-of-all-trades'));
-
-                                  const isExclusiveConflict =
-                                    (isJack && isMasterPicked) ||
-                                    (isMaster && isJackPicked);
-
-                                  const conflictReason = isJack
-                                    ? 'Cannot pick Jack of all Trades: Master of Some is already selected.'
-                                    : isMaster
-                                    ? 'Cannot pick Master of Some: Jack of all Trades is already selected.'
-                                    : '';
-
-                                  const isSelected = isPickedThisLevel || isPickedForCurrentLevel;
-                                  const isDisabled = isPickedElsewhere || isExclusiveConflict;
-
-                                  const cardTitle = isLocked
-                                    ? "Ability was locked at a previous level. Enable Full Edit Mode to change."
-                                    : isExclusiveConflict
-                                    ? conflictReason
-                                    : isPickedElsewhere
-                                    ? `Already selected at Level ${pickedInfo?.level} (${pickedInfo?.slot})`
-                                    : "";
-
-                                  return (
-                                    <React.Fragment key={ab.id}>
-                                      <div
-                                        className={`ability-card card-option ${isSelected ? "selected" : ""} ${isInspected ? "inspected" : ""} ${isDisabled ? "disabled" : ""}`}
-                                        data-ability-id={ab.id}
-                                        data-level={lvl}
-                                        data-slot="secondary"
-                                        title={cardTitle}
-                                        onClick={() => {
-                                          if (isDisabled) return;
-                                          handleSelectAbility(lvl, "secondary", ab.id);
-                                          setSelectedAbilityForDetailId(isSelected && !isLocked ? null : ab.id);
-                                        }}
-                                        style={{ cursor: isDisabled ? "not-allowed" : "pointer", opacity: isDisabled ? 0.5 : 1 }}
-                                      >
-                                        <div className="ability-card-header">
-                                          <span className="ability-origin-tag">
-                                            {ab.origin}
-                                          </span>
-                                          {isLocked && <span className="selected-badge"> 🔒 Locked</span>}
-                                          {!isLocked && isPickedThisLevel && <span className="selected-badge"> ✓ Selected</span>}
-                                          {isPickedForCurrentLevel && <span className="selected-badge"> ✓ Selected (Lvl {currentLevel})</span>}
-                                          {isPickedElsewhere && <span className="selected-badge" style={{ color: "var(--text-secondary)" }}>Lvl {pickedInfo?.level}</span>}
-                                          {isExclusiveConflict && (
-                                            <span className="selected-badge" style={{ color: "#eb5e55", background: "rgba(235, 94, 85, 0.15)" }}>
-                                              ⚠️ Incompatible
-                                            </span>
-                                          )}
-                                        </div>
-                                        <h4 className="ability-card-title">{ab.name}</h4>
-                                      </div>
-                                      {isInspected && (
-                                        <div className="mobile-inline-ao-detail" style={{ gridColumn: "1 / -1", marginBottom: "0.5rem" }}>
-                                          {renderAODetailContent(ab)}
-                                        </div>
-                                      )}
-                                    </React.Fragment>
-                                  );
-                                })
+                                secondaryAbilities.map((ab: any) => renderAbilityGridCard(ab, lvl, 'secondary', allPickedAbilities))
                               )}
                             </div>
                           </div>
@@ -1386,7 +1603,8 @@ const AOSelector: React.FC = () => {
                 {renderAODetailContent(inspectedAbility)}
               </div>
             </div>
-          </div>
+            </div>
+            </>
           );
         })()}
       </div>

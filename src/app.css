@@ -1570,7 +1570,8 @@ body::before {
 
 /* ── Mobile Inline Collapsible Details ─────────────────────────────────────── */
 .mobile-inline-spell-detail,
-.mobile-inline-ao-detail {
+.mobile-inline-ao-detail,
+.mobile-edit-mode-btn {
   display: none;
 }
 
@@ -1602,6 +1603,15 @@ body::before {
     width: 100% !important;
     max-width: 100vw !important;
     box-sizing: border-box !important;
+  }
+  .main-top-action-bar {
+    justify-content: space-between !important;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .mobile-edit-mode-btn {
+    display: inline-flex !important;
+    align-items: center;
   }
 
   .step-container {

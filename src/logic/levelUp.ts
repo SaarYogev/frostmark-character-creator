@@ -53,6 +53,11 @@ function resolveHitDieAndModifiers(
 
 export interface LevelUpPreviewOptions {
   racesData?: any[];
+  targetLevel?: number;
+}
+
+function clampTargetLevel(currentLevel: number, requestedTarget?: number): number {
+  return Math.min(20, Math.max(currentLevel + 1, requestedTarget ?? currentLevel + 1));
 }
 
 export function computeLevelUpPreview(
@@ -61,20 +66,35 @@ export function computeLevelUpPreview(
   options: LevelUpPreviewOptions = {}
 ) {
   const currentLevel = state.identity?.level ?? state.level ?? 1;
-  const targetLevel = currentLevel + 1;
+  const targetLevel = clampTargetLevel(currentLevel, options.targetLevel);
+  const levelsGained = targetLevel - currentLevel;
   const racesData = options.racesData ?? [];
 
-  const { hd, finalStats, vitMod, toughnessBonus, averageHpGain } =
-    resolveHitDieAndModifiers(state, targetLevel, originsData, racesData);
+  let totalAverageHpGain = 0;
+  let totalMinRollGain = 0;
+  let totalMaxRollGain = 0;
+  let totalApGain = 0;
+  let totalPotentialGain = 0;
+  const apGainLevels: number[] = [];
+  let targetStep = resolveHitDieAndModifiers(state, targetLevel, originsData, racesData);
 
-  const minRollGain = Math.max(1, 1 + vitMod) + toughnessBonus;
-  const maxRollGain = Math.max(1, hd + vitMod) + toughnessBonus;
+  for (let lvl = currentLevel + 1; lvl <= targetLevel; lvl++) {
+    const step = lvl === targetLevel
+      ? targetStep
+      : resolveHitDieAndModifiers(state, lvl, originsData, racesData);
+    totalAverageHpGain += step.averageHpGain;
+    totalMinRollGain += Math.max(1, 1 + step.vitMod) + step.toughnessBonus;
+    totalMaxRollGain += Math.max(1, step.hd + step.vitMod) + step.toughnessBonus;
+    if (profBonusIncreased(lvl)) {
+      totalApGain += 2;
+      apGainLevels.push(lvl);
+    }
+    totalPotentialGain += getPotentialGain(state, lvl, originsData);
+  }
 
-  const currentMaxHP = state.maxHP ?? calculateTotalHP(state, originsData, finalStats, racesData);
-  const nextMaxHP = currentMaxHP + averageHpGain;
+  const currentMaxHP = state.maxHP ?? calculateTotalHP(state, originsData, targetStep.finalStats, racesData);
+  const nextMaxHP = currentMaxHP + totalAverageHpGain;
 
-  const apGain = profBonusIncreased(targetLevel) ? 2 : 0;
-  const potentialGain = getPotentialGain(state, targetLevel, originsData);
   const maxSkillRank = getMaxSkillRank(targetLevel, state);
   const profBonus = getProficiencyBonus(targetLevel);
 
@@ -82,41 +102,41 @@ export function computeLevelUpPreview(
     currentLevel,
     targetLevel,
     nextLevel: targetLevel,
-    hd,
-    vitMod,
-    hpDelta: averageHpGain,
-    hpGain: averageHpGain,
-    averageHpGain,
-    minRollGain,
-    maxRollGain,
+    levelsGained,
+    hd: targetStep.hd,
+    vitMod: targetStep.vitMod,
+    perLevelAverageHpGain: targetStep.averageHpGain,
+    hpDelta: totalAverageHpGain,
+    hpGain: totalAverageHpGain,
+    averageHpGain: totalAverageHpGain,
+    minRollGain: totalMinRollGain,
+    maxRollGain: totalMaxRollGain,
     currentMaxHP,
     previewMaxHP: nextMaxHP,
     nextMaxHP,
-    apGain,
-    potentialGain,
+    apGain: totalApGain,
+    apGainLevels,
+    potentialGain: totalPotentialGain,
     maxSkillRank,
     proficiencyBonus: profBonus,
-    toughnessBonus,
+    toughnessBonus: targetStep.toughnessBonus,
   };
 }
 
 export interface LevelUpOptions {
   hpChoice?: 'average' | 'roll';
   rolledHp?: number;
+  rolledHps?: Record<number, number>;
+  targetLevel?: number;
   chosenAbilities?: { primaryAbility?: string; secondaryAbility?: string };
   racesData?: any[];
 }
 
-export function levelUp(
+function levelUpSingleStep(
   state: CharacterState,
   originsData: OriginData[],
-  optionsOrChoice: LevelUpOptions | 'average' | 'roll' = 'average'
+  options: LevelUpOptions
 ) {
-  const options: LevelUpOptions =
-    typeof optionsOrChoice === 'string'
-      ? { hpChoice: optionsOrChoice }
-      : (optionsOrChoice ?? { hpChoice: 'average' });
-
   const currentLevel = state.identity?.level ?? state.level ?? 1;
   const newLevel = currentLevel + 1;
   const racesData = options.racesData ?? [];
@@ -224,6 +244,8 @@ export function levelUp(
 
   const nextLockedChoices = {
     ...prevLocked,
+    // Record the level at which lockedChoices.skillRanks was captured so newly earned AO free skill points at milestone levels are not subtracted from locked baselines.
+    level: currentLevel,
     skillRanks: { ...(prevLocked.skillRanks ?? {}), ...currentSkills },
     academicsEntries: [...(prevLocked.academicsEntries ?? currentAcademics)],
     artsCraftEntries: [...(prevLocked.artsCraftEntries ?? currentArts)],
@@ -281,6 +303,32 @@ export function levelUp(
   };
 }
 
+export function levelUp(
+  state: CharacterState,
+  originsData: OriginData[],
+  optionsOrChoice: LevelUpOptions | 'average' | 'roll' = 'average'
+) {
+  const options: LevelUpOptions =
+    typeof optionsOrChoice === 'string'
+      ? { hpChoice: optionsOrChoice }
+      : (optionsOrChoice ?? { hpChoice: 'average' });
+
+  const currentLevel = state.identity?.level ?? state.level ?? 1;
+  const targetLevel = clampTargetLevel(currentLevel, options.targetLevel);
+
+  let workingState = state;
+  for (let lvl = currentLevel + 1; lvl <= targetLevel; lvl++) {
+    const stepRolledHp = options.rolledHps?.[lvl] ?? (targetLevel === currentLevel + 1 ? options.rolledHp : undefined);
+    workingState = levelUpSingleStep(workingState, originsData, {
+      ...options,
+      rolledHp: stepRolledHp,
+      chosenAbilities: lvl === targetLevel ? options.chosenAbilities : undefined,
+    });
+  }
+
+  return workingState;
+}
+
 function rollHitDie(hd: number): number {
   return Math.floor(Math.random() * hd) + 1;
 }
@@ -312,7 +360,7 @@ function getPotentialGain(state: any, level: number, originsData: OriginData[]):
   return table[tag]?.[level - 1] ?? 0;
 }
 
-export function buildLevelSummary(state: any, originData: OriginData[]) {
+export function buildLevelSummary(state: any, _originData?: OriginData[]) {
   const profBonus = getProficiencyBonus(state.level ?? 1);
   const apGainNote = profBonusIncreased(state.level ?? 1)
     ? `Proficiency bonus increased to +${profBonus}. You gain +2 Accomplishment Points.`
@@ -325,4 +373,126 @@ export function buildLevelSummary(state: any, originData: OriginData[]) {
     potentialGained: state.potentialGained ?? 0,
     apNote: apGainNote
   };
+}
+
+export interface AbilityTargetResolution {
+  targetLevel: number;
+  targetSlot: 'primary' | 'secondary';
+}
+
+export interface AbilityAssignment {
+  level: number;
+  slot: 'primary' | 'secondary';
+}
+
+export function getLockedAbilityFromState(
+  state: CharacterState | any,
+  lvl: number,
+  slot: 'primary' | 'secondary'
+): string | undefined {
+  const lockedSel = state?.lockedChoices?.levelSelections?.[lvl];
+  const explicitId = slot === 'primary' ? lockedSel?.primaryAbility : lockedSel?.secondaryAbility;
+  return explicitId || undefined;
+}
+
+/**
+ * Finds the assigned (level, slot) for an already-learned ability, or null if not learned.
+ */
+export function findAbilityAssignment(
+  state: CharacterState | any,
+  abilityId: string
+): AbilityAssignment | null {
+  if (!abilityId) return null;
+  const levelSelections = state?.ao?.levelSelections ?? state?.levelSelections ?? {};
+  const levels = Object.keys(levelSelections)
+    .map((k) => parseInt(k, 10))
+    .filter((n) => !Number.isNaN(n))
+    .sort((a, b) => a - b);
+
+  for (const lvl of levels) {
+    const sel = levelSelections[lvl] ?? levelSelections[String(lvl)];
+    if (!sel) continue;
+    if (sel.primaryAbility === abilityId) {
+      return { level: lvl, slot: 'primary' };
+    }
+    if (sel.secondaryAbility === abilityId) {
+      return { level: lvl, slot: 'secondary' };
+    }
+  }
+  return null;
+}
+
+/**
+ * Finds the lowest-level open compatible slot (>= ability.level) so higher-level slots
+ * remain available for higher-level abilities. Returns null when all compatible slots are full.
+ */
+export function findLowestOpenSlotForAbility(
+  state: CharacterState | any,
+  ability: { id?: string; level: number; selection: 'Primary' | 'Secondary' | string }
+): AbilityTargetResolution | null {
+  const currentLevel = state?.identity?.level ?? state?.level ?? 1;
+  const levelSelections = state?.ao?.levelSelections ?? state?.levelSelections ?? {};
+  const slot: 'primary' | 'secondary' =
+    ability.selection === 'Secondary' ? 'secondary' : 'primary';
+
+  const minLevel = Math.max(1, ability.level || 1);
+  const maxLevel = slot === 'secondary' ? Math.min(3, currentLevel) : currentLevel;
+  if (minLevel > maxLevel) {
+    return null;
+  }
+
+  for (let lvl = minLevel; lvl <= maxLevel; lvl++) {
+    const sel = levelSelections[lvl] ?? levelSelections[String(lvl)];
+    const currentInSlot = slot === 'primary' ? sel?.primaryAbility : sel?.secondaryAbility;
+    // Checking the active levelSelections slot rather than lockedChoices allows slots explicitly cleared in Full Edit Mode to be re-filled.
+    if (!currentInSlot) {
+      return { targetLevel: lvl, targetSlot: slot };
+    }
+  }
+
+  return null;
+}
+
+export interface MissingLevelAbilityInfo {
+  level: number;
+  missingPrimary: boolean;
+  missingSecondary: boolean;
+}
+
+export interface AbilityCompletionSummary {
+  missingPool: boolean;
+  missingLevels: MissingLevelAbilityInfo[];
+  levelsWithMissing: number[];
+  totalMissingSlots: number;
+}
+
+export function getAbilityCompletionSummary(state: CharacterState | any): AbilityCompletionSummary {
+  const currentLevel = state?.identity?.level ?? state?.level ?? 1;
+  const selectedAOs: string[] = state?.ao?.selectedAOs ?? state?.selectedAOs ?? [];
+  const levelSelections = state?.ao?.levelSelections ?? state?.levelSelections ?? {};
+  const missingPool = selectedAOs.length === 0;
+
+  const missingLevels: MissingLevelAbilityInfo[] = [];
+  let totalMissingSlots = 0;
+
+  for (let lvl = 1; lvl <= currentLevel; lvl++) {
+    const sel = levelSelections[lvl] ?? levelSelections[String(lvl)];
+    const missingPrimary = !sel?.primaryAbility;
+    const missingSecondary = lvl <= 3 && !sel?.secondaryAbility;
+    if (missingPrimary || missingSecondary) {
+      missingLevels.push({ level: lvl, missingPrimary, missingSecondary });
+      totalMissingSlots += (missingPrimary ? 1 : 0) + (missingSecondary ? 1 : 0);
+    }
+  }
+
+  return {
+    missingPool,
+    missingLevels,
+    levelsWithMissing: missingLevels.map((m) => m.level),
+    totalMissingSlots,
+  };
+}
+
+export function getMissingAbilitySelections(state: CharacterState | any): number {
+  return getAbilityCompletionSummary(state).totalMissingSlots;
 }

@@ -3,6 +3,7 @@ import { useCharacter } from '../contexts/CharacterContext';
 import { handleExportJSON, handleExportPDF } from '../utils/exportHelpers';
 import { getGlobalAPSummary } from '../utils/stateSanitizer';
 import { RACES } from '../data/races';
+import { BACKGROUNDS } from '../data/backgrounds';
 import { ORIGINS } from '../data/origins';
 import {
   getFinalCharacteristics,
@@ -12,9 +13,16 @@ import {
   calculateInitiativeBonus,
   formatModifier,
 } from '../logic/state';
+import { detectMissedCreationChoices } from '../logic/characterCompletion';
+import { MissedChoicesBanner } from './MissedChoicesBanner';
 
-const FinishingTouches: React.FC = () => {
-  const { state, dispatch } = useCharacter();
+interface FinishingTouchesProps {
+  onNavigate?: (step: number) => void;
+}
+
+const FinishingTouches: React.FC<FinishingTouchesProps> = ({ onNavigate }) => {
+  const { state, setEditMode } = useCharacter();
+  const missedReport = detectMissedCreationChoices(state, RACES, BACKGROUNDS, ORIGINS);
 
   const { apRemaining, apLimit } = getGlobalAPSummary(state);
   const finalStats = getFinalCharacteristics(state, RACES);
@@ -34,6 +42,15 @@ const FinishingTouches: React.FC = () => {
           <h2 className="step-title">✅ Finishing Touches</h2>
           <p className="step-desc">Review your character details and export your character sheet.</p>
         </div>
+
+        {missedReport.hasMissedChoices && (
+          <MissedChoicesBanner
+            report={missedReport}
+            onNavigate={onNavigate}
+            onEnableEditMode={() => setEditMode(true)}
+            title="⚠️ Missed Creation & Progression Choices"
+          />
+        )}
 
         {/* Summary AP Banner */}
         <div

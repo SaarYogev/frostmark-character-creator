@@ -317,65 +317,44 @@ describe('AOSelector', () => {
       </CharacterProvider>
     );
 
-    // 1. Level up to 2
     fireEvent.click(screen.getByTestId('level-up-btn'));
 
-    // Switch to Level 2 tab
     const lvl2Tab = screen.getByRole('button', { name: 'Lvl 2' });
     fireEvent.click(lvl2Tab);
 
-    // 2. Pick a level 2 ability: Fighting style (Archery)
     const archeryCard = screen.getByText('Fighting style (Archery)').closest('.ability-card')!;
     fireEvent.click(archeryCard);
+    fireEvent.click(document.querySelector('.ao-details-column .learn-ability-btn')!);
     expect(archeryCard).toHaveClass('selected');
 
-    // 3. Level up to 3
     fireEvent.click(screen.getByTestId('level-up-btn'));
 
-    // Switch to Level 2 tab again
     fireEvent.click(screen.getByRole('button', { name: 'Lvl 2' }));
-
-    // 4. Archery was selected before level up to 3, so it MUST be locked
     expect(archeryCard).toHaveTextContent(/🔒 Locked/);
-    // Clicking locked Archery does not unselect it
     fireEvent.click(archeryCard);
-    expect(archeryCard).toHaveTextContent(/🔒 Locked/);
+    const lockedForgetBtn = document.querySelector('.ao-details-column .learn-ability-btn') as HTMLButtonElement;
+    expect(lockedForgetBtn).toBeDisabled();
 
-    // 5. The rest of the level 2 abilities must NOT be disabled; they can be selected as Level 3 Primary
     const defenseCard = screen.getByText('Fighting style (Defense)').closest('.ability-card')!;
     expect(defenseCard).not.toHaveClass('disabled');
-
-    // Click Defense -> selects it as Level 3 Primary
     fireEvent.click(defenseCard);
+    fireEvent.click(document.querySelector('.ao-details-column .learn-ability-btn')!);
     expect(defenseCard).toHaveClass('selected');
-
-    // Archery remains locked at Level 2
     expect(archeryCard).toHaveTextContent(/🔒 Locked/);
 
-    // 6. Switch to Level 3 tab: the chosen ability is reflected in Level 3
     const lvl3Tab = screen.getByRole('button', { name: 'Lvl 3' });
     fireEvent.click(lvl3Tab);
-    expect(screen.getAllByText('Fighting style (Defense)')[0]).toBeInTheDocument();
-
-    // 7. In Level 3 tab, selecting Martial Archetype (Champion) replaces Defense as Level 3 Primary (no extra ability)
     const championCard = screen.getByText('Martial Archetype (Champion)').closest('.ability-card')!;
     fireEvent.click(championCard);
+    expect(document.querySelector('.ao-details-column .learn-ability-btn')).toBeDisabled();
+    expect(screen.getByText(/Learned Abilities/i).closest('.learned-abilities-box')).toHaveTextContent('Fighting style (Defense)');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Forget Fighting style (Defense)' }));
+    fireEvent.click(document.querySelector('.ao-details-column .learn-ability-btn')!);
     expect(championCard).toHaveClass('selected');
 
-    // Verify Defense is no longer selected in Level 2 tab
     fireEvent.click(lvl2Tab);
-    const updatedDefenseCard = screen.getByText('Fighting style (Defense)').closest('.ability-card')!;
-    expect(updatedDefenseCard).not.toHaveClass('selected');
-    // Archery remains permanently locked at Level 2
-    const updatedArcheryCard = screen.getByText('Fighting style (Archery)').closest('.ability-card')!;
-    expect(updatedArcheryCard).toHaveTextContent(/🔒 Locked/);
-
-    // 8. Clicking an unchosen earlier ability in Level 2 tab selects it as Level 3 Primary, replacing Champion
-    fireEvent.click(updatedDefenseCard);
-    expect(updatedDefenseCard).toHaveClass('selected');
-
-    fireEvent.click(lvl3Tab);
-    const updatedChampionCard = screen.getByText('Martial Archetype (Champion)').closest('.ability-card')!;
-    expect(updatedChampionCard).not.toHaveClass('selected');
+    expect(document.querySelector('[data-ability-id="tactics-2-primary-fighting-style-defense-"]')!).not.toHaveClass('selected');
+    expect(document.querySelector('[data-ability-id="tactics-2-primary-fighting-style-archery-"]')!).toHaveTextContent(/🔒 Locked/);
   });
 });

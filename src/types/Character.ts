@@ -13,6 +13,7 @@ import { SkillsState, DEFAULT_SKILLS_STATE } from './Skills';
 import { deduplicateEquipmentList } from '../logic/equipmentUtils';
 
 export interface LockedChoices {
+  level?: number;
   skillRanks?: Record<string, number>;
   academicsEntries?: { name: string; rank: number }[];
   artsCraftEntries?: { name: string; rank: number }[];
@@ -106,7 +107,16 @@ export type CharacterAction =
   | { type: 'SET_SPELLCASTING'; payload: Record<string, unknown> }
   | { type: 'SET_EQUIPMENT'; payload: Record<string, unknown> }
   | { type: 'SET_MANUAL_SCORES'; payload: boolean }
-  | { type: 'LEVEL_UP'; payload?: { hpChoice?: 'average' | 'roll'; rolledHp?: number; chosenAbilities?: { primaryAbility?: string; secondaryAbility?: string } } }
+  | {
+      type: 'LEVEL_UP';
+      payload?: {
+        hpChoice?: 'average' | 'roll';
+        rolledHp?: number;
+        rolledHps?: Record<number, number>;
+        targetLevel?: number;
+        chosenAbilities?: { primaryAbility?: string; secondaryAbility?: string };
+      };
+    }
   | { type: 'SET_STATE'; payload: Record<string, unknown> }
   | { type: 'LOAD_STATE'; payload: CharacterState }
   | { type: 'RESET' };
