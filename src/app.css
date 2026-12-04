@@ -627,6 +627,79 @@ body::before {
   box-shadow: 0 0 0 3px var(--accent-primary-glow);
 }
 
+.input-xs {
+  max-width: 100px;
+}
+
+.input-sm {
+  max-width: 140px;
+}
+
+.number-input-wrapper {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  width: 100%;
+  max-width: 100px;
+}
+
+.number-stepper-arrows {
+  display: none;
+}
+
+@media (max-width: 768px), (pointer: coarse) {
+  .number-input-wrapper .input[type='number'] {
+    -webkit-appearance: textfield;
+    -moz-appearance: textfield;
+    appearance: textfield;
+    padding-right: 32px;
+  }
+
+  .number-input-wrapper .input[type='number']::-webkit-inner-spin-button,
+  .number-input-wrapper .input[type='number']::-webkit-outer-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  .number-stepper-arrows {
+    display: flex;
+    flex-direction: column;
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+    gap: 2px;
+  }
+
+  .number-stepper-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 15px;
+    padding: 0;
+    border: 1px solid var(--border-subtle);
+    border-radius: 3px;
+    background: var(--bg-elevated);
+    color: var(--text-primary);
+    font-size: 0.6rem;
+    line-height: 1;
+    cursor: pointer;
+    transition: background var(--transition), border-color var(--transition);
+  }
+
+  .number-stepper-btn:hover:not(:disabled),
+  .number-stepper-btn:active:not(:disabled) {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+  }
+
+  .number-stepper-btn:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+  }
+}
+
 .select {
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath fill='%239499b8' d='M6 8L0 0h12z'/%3E%3C/svg%3E");
@@ -1621,6 +1694,9 @@ body::before {
   }
   .form-grid-2, .form-grid-3 {
     grid-template-columns: 1fr;
+  }
+  .form-grid-compact {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .ability-grid {
     width: 100%;

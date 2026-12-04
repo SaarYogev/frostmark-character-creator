@@ -159,13 +159,13 @@ const CustomRaceForm: React.FC<{
         />
       </div>
       <p className="form-hint">Assign stat bonuses (e.g. Brawn +1, Vitality +2)</p>
-      <div className="form-grid form-grid-3">
+      <div className="form-grid form-grid-3 form-grid-compact">
         {CHARACTERISTICS.map((stat: Characteristic) => (
           <div className="form-group" key={stat}>
             <label>{stat}</label>
             <input
               type="number"
-              className="input"
+              className="input input-xs"
               min="-3"
               max="5"
               value={customRace.stats[stat] ?? 0}
@@ -178,7 +178,7 @@ const CustomRaceForm: React.FC<{
         <label>Speed (squares)</label>
         <input
           type="number"
-          className="input"
+          className="input input-xs"
           min="1"
           max="20"
           value={customRace.speed}

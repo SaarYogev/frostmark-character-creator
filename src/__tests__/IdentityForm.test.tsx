@@ -100,4 +100,76 @@ describe('IdentityForm', () => {
     // For now, just verify the form renders
     expect(screen.getByLabelText('Character Name')).toBeInTheDocument();
   });
+
+  describe('Starting Level stepper and compact input widths', () => {
+    it('renders increment and decrement buttons inside a .number-input-wrapper container', () => {
+      renderWithProvider(<IdentityForm />);
+
+      const levelInput = screen.getByLabelText('Starting Level');
+      const wrapper = levelInput.closest('.number-input-wrapper');
+      expect(wrapper).not.toBeNull();
+
+      const increaseBtn = screen.getByRole('button', { name: 'Increase starting level' });
+      const decreaseBtn = screen.getByRole('button', { name: 'Decrease starting level' });
+
+      expect(wrapper).toContainElement(increaseBtn);
+      expect(wrapper).toContainElement(decreaseBtn);
+    });
+
+    it('increments level by 1 up to 20 and disables increase button at 20', () => {
+      renderWithProvider(<IdentityForm />);
+
+      const levelInput = screen.getByLabelText('Starting Level');
+      const increaseBtn = screen.getByRole('button', { name: 'Increase starting level' });
+
+      expect(levelInput).toHaveValue(1);
+      expect(increaseBtn).not.toBeDisabled();
+
+      fireEvent.click(increaseBtn);
+      expect(levelInput).toHaveValue(2);
+
+      fireEvent.change(levelInput, { target: { value: '19' } });
+      expect(increaseBtn).not.toBeDisabled();
+
+      fireEvent.click(increaseBtn);
+      expect(levelInput).toHaveValue(20);
+      expect(increaseBtn).toBeDisabled();
+    });
+
+    it('decrements level by 1 down to 1 and disables decrease button at 1', () => {
+      renderWithProvider(<IdentityForm />);
+
+      const levelInput = screen.getByLabelText('Starting Level');
+      const decreaseBtn = screen.getByRole('button', { name: 'Decrease starting level' });
+
+      expect(levelInput).toHaveValue(1);
+      expect(decreaseBtn).toBeDisabled();
+
+      fireEvent.change(levelInput, { target: { value: '3' } });
+      expect(decreaseBtn).not.toBeDisabled();
+
+      fireEvent.click(decreaseBtn);
+      expect(levelInput).toHaveValue(2);
+      expect(decreaseBtn).not.toBeDisabled();
+
+      fireEvent.click(decreaseBtn);
+      expect(levelInput).toHaveValue(1);
+      expect(decreaseBtn).toBeDisabled();
+    });
+
+    it('applies input-xs class to Starting Level input', () => {
+      renderWithProvider(<IdentityForm />);
+
+      const levelInput = screen.getByLabelText('Starting Level');
+      expect(levelInput).toHaveClass('input-xs');
+    });
+
+    it('applies input-sm class to Age, Height, and Weight inputs', () => {
+      renderWithProvider(<IdentityForm />);
+
+      expect(screen.getByLabelText('Age')).toHaveClass('input-sm');
+      expect(screen.getByLabelText('Height')).toHaveClass('input-sm');
+      expect(screen.getByLabelText('Weight')).toHaveClass('input-sm');
+    });
+  });
 });

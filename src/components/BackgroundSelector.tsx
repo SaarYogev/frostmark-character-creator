@@ -65,11 +65,12 @@ const CustomBGForm: React.FC<{
         />
       </div>
       <div className="form-group">
-        <label htmlFor="custom-bg-gold">Starting Gold (gp)</label>
+        <label htmlFor="custom-bg-gold">Starting Gold</label>
         <input
           type="number"
           id="custom-bg-gold"
-          className="input"
+          aria-label="Starting Gold (gp)"
+          className="input input-sm"
           min="0"
           value={customBackground?.gold ?? 10}
           onChange={(e) => onChange({ gold: parseInt(e.target.value, 10) || 0 })}
