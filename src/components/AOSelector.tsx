@@ -882,10 +882,10 @@ const AOSelector: React.FC = () => {
                   />
                 </div>
                 <div className="form-group">
-                  <label>Hit Die (e.g. 8 for d8)</label>
+                  <label>Hit Die</label>
                   <input
                     type="number"
-                    className="input"
+                    className="input input-xs"
                     min={4}
                     max={12}
                     step={2}
@@ -907,10 +907,10 @@ const AOSelector: React.FC = () => {
                   </select>
                 </div>
                 <div className="form-group">
-                  <label>Extra Skill Points</label>
+                  <label>Extra Skill Pts</label>
                   <input
                     type="number"
-                    className="input"
+                    className="input input-xs"
                     min={0}
                     max={5}
                     value={customAOExtraSkills}

@@ -43,9 +43,16 @@ export default function IdentityForm({ initialState = {}, onNavigate }: Identity
     }
   };
 
+  const clampLevel = (value: number) => Math.max(1, Math.min(20, value));
+
   const handleNumberChange = (field: keyof IdentityState) => (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = parseInt(e.target.value, 10) || 1;
-    dispatch({ type: 'SET_IDENTITY', payload: { [field]: Math.max(1, Math.min(20, value)) } });
+    dispatch({ type: 'SET_IDENTITY', payload: { [field]: clampLevel(value) } });
+  };
+
+  const handleLevelStep = (delta: number) => {
+    const current = state.level || 1;
+    dispatch({ type: 'SET_IDENTITY', payload: { level: clampLevel(current + delta) } });
   };
 
   const handleAppearanceChange = (field: keyof Appearance) => (
@@ -109,17 +116,39 @@ export default function IdentityForm({ initialState = {}, onNavigate }: Identity
           </select>
         </div>
         <div className="form-group">
-          <label htmlFor="char-level">Character Level / Starting Level</label>
-          <input
-            id="char-level"
-            type="number"
-            className="input"
-            aria-label="Starting Level"
-            min="1"
-            max="20"
-            value={state.level}
-            onChange={handleNumberChange('level')}
-          />
+          <label htmlFor="char-level">Starting Level</label>
+          <div className="number-input-wrapper">
+            <input
+              id="char-level"
+              type="number"
+              className="input input-xs"
+              aria-label="Starting Level"
+              min="1"
+              max="20"
+              value={state.level}
+              onChange={handleNumberChange('level')}
+            />
+            <div className="number-stepper-arrows">
+              <button
+                type="button"
+                className="number-stepper-btn"
+                aria-label="Increase starting level"
+                disabled={state.level >= 20}
+                onClick={() => handleLevelStep(1)}
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                className="number-stepper-btn"
+                aria-label="Decrease starting level"
+                disabled={state.level <= 1}
+                onClick={() => handleLevelStep(-1)}
+              >
+                ▼
+              </button>
+            </div>
+          </div>
           <span style={{ fontSize: '0.78rem', color: '#a0a5c0', marginTop: '0.25rem', display: 'block' }}>
             Level 1 grants all creation tabs. Higher levels unlock level-by-level progression.
           </span>
@@ -149,13 +178,13 @@ export default function IdentityForm({ initialState = {}, onNavigate }: Identity
       </div>
 
       <div className="section-divider">Appearance (Optional)</div>
-      <div className="form-grid form-grid-3">
+      <div className="form-grid form-grid-3 form-grid-compact">
         <div className="form-group">
           <label htmlFor="app-age">Age</label>
           <input
             id="app-age"
             type="text"
-            className="input"
+            className="input input-sm"
             placeholder="e.g. 25"
             value={state.appearance?.age ?? ''}
             onChange={handleAppearanceChange('age')}
@@ -166,7 +195,7 @@ export default function IdentityForm({ initialState = {}, onNavigate }: Identity
           <input
             id="app-height"
             type="text"
-            className="input"
+            className="input input-sm"
             placeholder="e.g. 178 cm"
             value={state.appearance?.height ?? ''}
             onChange={handleAppearanceChange('height')}
@@ -177,7 +206,7 @@ export default function IdentityForm({ initialState = {}, onNavigate }: Identity
           <input
             id="app-weight"
             type="text"
-            className="input"
+            className="input input-sm"
             placeholder="e.g. 75 kg"
             value={state.appearance?.weight ?? ''}
             onChange={handleAppearanceChange('weight')}
