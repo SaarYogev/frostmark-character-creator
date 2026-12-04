@@ -56,7 +56,7 @@ describe('Level-up and character creation fixes', () => {
 
       // Inspecting & learning Level 3 Primary first uses Level 3 (lowest open >= 3), keeping Levels 1, 2, 4 open.
       const lvl3Primary = document.querySelector(
-        '[data-ability-id="tactics-3-primary-martial-archetype-champion-"][data-level="3"][data-slot="primary"]'
+        '[data-ability-id="tactics-3-primary-martial-archetype-champion-improved-critical"][data-level="3"][data-slot="primary"]'
       )!;
       fireEvent.click(lvl3Primary);
       learnInspected();
@@ -83,7 +83,7 @@ describe('Level-up and character creation fixes', () => {
 
       // Learn Level 3 Secondary -> uses Level 3 Secondary, and Level 4 Primary -> uses Level 4 Primary.
       fireEvent.click(
-        document.querySelector('[data-ability-id="tactics-3-secondary-martial-archetype-spellblade-"][data-level="3"][data-slot="secondary"]')!
+        document.querySelector('[data-ability-id="tactics-3-secondary-martial-archetype-spellblade-arcane-talent"][data-level="3"][data-slot="secondary"]')!
       );
       learnInspected();
       fireEvent.click(
@@ -96,8 +96,8 @@ describe('Level-up and character creation fixes', () => {
       expect(selections[1]?.secondaryAbility).toBe('tactics-1-secondary-second-wind');
       expect(selections[2]?.primaryAbility).toBe('tactics-2-primary-fighting-style-archery-');
       expect(selections[2]?.secondaryAbility).toBe('tactics-2-secondary-indomitable');
-      expect(selections[3]?.primaryAbility).toBe('tactics-3-primary-martial-archetype-champion-');
-      expect(selections[3]?.secondaryAbility).toBe('tactics-3-secondary-martial-archetype-spellblade-');
+      expect(selections[3]?.primaryAbility).toBe('tactics-3-primary-martial-archetype-champion-improved-critical');
+      expect(selections[3]?.secondaryAbility).toBe('tactics-3-secondary-martial-archetype-spellblade-arcane-talent');
       expect(selections[4]?.primaryAbility).toBe('tactics-4-primary-asi-or-feat');
 
       // Clicking another Level 4 Primary ability inspects it without removing ASI or Feat; Learn is disabled until forgotten.
@@ -192,19 +192,19 @@ describe('Level-up and character creation fixes', () => {
       // Learn two Devotion Level 1 Primary abilities -> skips locked Lvl 1-2 and fills Lvl 3 then Lvl 4!
       fireEvent.click(screen.getByRole('button', { name: 'Lvl 1' }));
       fireEvent.click(
-        document.querySelector('[data-ability-id="devotion-1-primary-divine-domain-animation-"][data-level="1"][data-slot="primary"]')!
+        document.querySelector('[data-ability-id="devotion-1-primary-divine-domain-animation-lifegiver"][data-level="1"][data-slot="primary"]')!
       );
       fireEvent.click(document.querySelector('.ao-details-column .learn-ability-btn')!);
 
       fireEvent.click(
-        document.querySelector('[data-ability-id="devotion-1-primary-divine-domain-ardor-"][data-level="1"][data-slot="primary"]')!
+        document.querySelector('[data-ability-id="devotion-1-primary-divine-domain-ardor-distracting-flash"][data-level="1"][data-slot="primary"]')!
       );
       fireEvent.click(document.querySelector('.ao-details-column .learn-ability-btn')!);
 
       const selections = JSON.parse(screen.getByTestId('ao-locked-probe').textContent || '{}');
       expect(selections[2]?.primaryAbility).toBe('tactics-2-primary-fighting-style-archery-');
-      expect(selections[3]?.primaryAbility).toBe('devotion-1-primary-divine-domain-animation-');
-      expect(selections[4]?.primaryAbility).toBe('devotion-1-primary-divine-domain-ardor-');
+      expect(selections[3]?.primaryAbility).toBe('devotion-1-primary-divine-domain-animation-lifegiver');
+      expect(selections[4]?.primaryAbility).toBe('devotion-1-primary-divine-domain-ardor-distracting-flash');
     });
   });
 

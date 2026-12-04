@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useCharacter } from '../contexts/CharacterContext';
 import { BACKGROUNDS, getKingdoms } from '../data/backgrounds';
 import { Background, DEFAULT_BACKGROUND } from '../types/Background';
+import { FormattedText } from './FormattedText';
 
 const pillStyle = (active: boolean): React.CSSProperties => ({
   padding: '0.25rem 0.75rem',
@@ -32,8 +33,8 @@ const BackgroundDetails: React.FC<{ background: Background }> = ({ background })
   return (
     <div id="background-details" className="info-card" style={{ marginTop: '1.5rem' }}>
       <h3>{background.name}</h3>
-      <p>{background.desc ?? ''}</p>
-      <p>
+      <FormattedText text={background.desc ?? ''} />
+      <p style={{ marginTop: '0.5rem' }}>
         <strong>Starting Gold:</strong> {background.gold}gp | <strong>Equipment:</strong> {background.equipment ?? 'Varies'}
       </p>
       <p>

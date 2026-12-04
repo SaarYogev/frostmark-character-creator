@@ -202,7 +202,7 @@ describe('Progression Lockout Enforcement', () => {
     expect(defense).toHaveClass('selected');
 
     fireEvent.click(screen.getByRole('button', { name: 'Lvl 3' }));
-    const champion = screen.getByText('Martial Archetype (Champion)').closest('.ability-card')!;
+    const champion = screen.getByText(/Martial Archetype.*Champion/).closest('.ability-card')!;
     fireEvent.click(champion);
     expect(document.querySelector('.ao-details-column .learn-ability-btn')).toBeDisabled();
 

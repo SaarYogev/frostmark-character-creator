@@ -82,7 +82,8 @@ SPLIT_OPTION_ABILITIES = {
     "Fighting style",
     "Fighting Style",
     "Metamagic",
-    "Pact Boon"
+    "Pact Boon",
+    "Sacred Oath"
 }
 
 def clean_page_text(txt: str | None) -> str:
@@ -102,7 +103,48 @@ def is_bullet_line(l: str) -> bool:
         return True
     if s.startswith("•") and re.match(r"^•\s*[A-Za-z0-9\s’'\/]+?\s*[-–—]\s*.+?:", s):
         return True
+    if re.match(r"^o\s*Hunter\s*[-–—]", s):
+        return True
     return False
+
+def join_wrapped_lines(lines: list[str]) -> str:
+    paragraphs = []
+    current_para = []
+
+    for l in lines:
+        s = l.strip()
+        if not s:
+            if current_para:
+                paragraphs.append(" ".join(current_para))
+                current_para = []
+            continue
+
+        is_bullet = (
+            s.startswith("o ") or
+            s.startswith("❖") or
+            s.startswith("•") or
+            s.startswith("- ") or
+            s.startswith("* ") or
+            bool(re.match(r"^[▪◘]\s*", s))
+        )
+
+        if is_bullet:
+            if current_para:
+                paragraphs.append(" ".join(current_para))
+                current_para = []
+            if s.startswith("o "):
+                current_para.append(f"  * {s[2:].strip()}")
+            elif s.startswith("❖") or s.startswith("•") or s.startswith("▪") or s.startswith("◘"):
+                current_para.append(f"- {s.lstrip('❖•▪◘').strip()}")
+            else:
+                current_para.append(s)
+        else:
+            current_para.append(s)
+
+    if current_para:
+        paragraphs.append(" ".join(current_para))
+
+    return "\n\n".join(paragraphs).strip()
 
 def ingest_abilities():
     if not os.path.exists(PDF_PATH):
@@ -185,14 +227,14 @@ def ingest_abilities():
 
                 if not is_compound and (has_subclass_bullets or is_option_split) and len(bullet_indices) > 0:
                     intro_lines = body_lines[:bullet_indices[0]]
-                    intro_text = "\n".join(intro_lines).strip()
+                    intro_text = join_wrapped_lines(intro_lines)
 
                     sub_entries = defaultdict(list)
 
                     for d_idx, start_line_idx in enumerate(bullet_indices):
                         end_line_idx = bullet_indices[d_idx + 1] if d_idx + 1 < len(bullet_indices) else len(body_lines)
                         chunk = body_lines[start_line_idx:end_line_idx]
-                        first_line = chunk[0].strip().lstrip("❖•").strip()
+                        first_line = chunk[0].strip().lstrip("❖•o").strip()
                         if not first_line:
                             continue
                         rest_lines = chunk[1:]
@@ -203,47 +245,45 @@ def ingest_abilities():
                             feature_title = sub_match.group(2).strip()
                             inline_desc = sub_match.group(3).strip()
 
-                            desc_parts = []
-                            if feature_title:
-                                desc_parts.append(f"**{feature_title}**")
-                            if inline_desc:
-                                desc_parts.append(inline_desc)
-                            for rl in rest_lines:
-                                rl_s = rl.strip()
-                                if rl_s.startswith("o "):
-                                    desc_parts.append(f"  * {rl_s[2:].strip()}")
-                                elif rl_s:
-                                    desc_parts.append(rl_s)
+                            raw_parts = [inline_desc] if inline_desc else []
+                            raw_parts.extend(rest_lines)
                             if subclass_name:
-                                sub_entries[subclass_name].append("\n\n".join(desc_parts))
+                                if feature_title:
+                                    full_sub_name = f"{header_name}: {subclass_name} - {feature_title}"
+                                else:
+                                    full_sub_name = f"{header_name}: {subclass_name}"
+                                sub_entries[full_sub_name].append(join_wrapped_lines(raw_parts))
                         elif is_option_split:
                             opt_match = re.match(r"^([A-Za-z0-9\s’'\/,\-]+?):\s*(.*)$", first_line)
                             if opt_match:
                                 opt_name = opt_match.group(1).strip()
                                 inline_desc = opt_match.group(2).strip()
-                                desc_parts = [inline_desc] if inline_desc else []
-                                for rl in rest_lines:
-                                    rl_s = rl.strip()
-                                    if rl_s.startswith("o "):
-                                        desc_parts.append(f"  * {rl_s[2:].strip()}")
-                                    elif rl_s:
-                                        desc_parts.append(rl_s)
+                                raw_parts = [inline_desc] if inline_desc else []
+                                raw_parts.extend(rest_lines)
                                 if opt_name:
-                                    sub_entries[opt_name].append("\n\n".join(desc_parts))
+                                    sub_entries[opt_name].append(join_wrapped_lines(raw_parts))
                             else:
                                 clean_opt = first_line.strip()
                                 if clean_opt:
-                                    sub_entries[clean_opt[:30]].append("\n".join([first_line] + rest_lines).strip())
+                                    sub_entries[clean_opt[:30]].append(join_wrapped_lines([first_line] + rest_lines))
                         else:
-                            fallback_text = "\n".join([first_line] + rest_lines).strip()
-                            if fallback_text:
-                                sub_entries[header_name].append(fallback_text)
+                            if not has_subclass_bullets:
+                                fallback_text = join_wrapped_lines([first_line] + rest_lines)
+                                if fallback_text:
+                                    sub_entries[header_name].append(fallback_text)
 
                     for sub_key, desc_blocks in sub_entries.items():
                         sub_key_clean = sub_key.strip()
                         if not sub_key_clean:
                             continue
-                        sub_title = f"{header_name} ({sub_key_clean})" if sub_key_clean != header_name else header_name
+                        if header_name == "Sacred Oath" and cur_lvl == 3:
+                            sub_title = f"{header_name}: {sub_key_clean} - Channel Divinity"
+                        elif sub_key_clean.startswith(header_name):
+                            sub_title = sub_key_clean
+                        elif sub_key_clean != header_name:
+                            sub_title = f"{header_name} ({sub_key_clean})"
+                        else:
+                            sub_title = header_name
                         valid_blocks = [b.strip() for b in desc_blocks if b.strip()]
                         if not valid_blocks:
                             continue
@@ -259,18 +299,7 @@ def ingest_abilities():
                             "desc": full_desc
                         })
                 else:
-                    desc_lines = []
-                    for bl in body_lines:
-                        bl_s = bl.strip()
-                        if bl_s.startswith("❖"):
-                            desc_lines.append(f"- {bl_s[1:].strip()}")
-                        elif bl_s.startswith("o "):
-                            desc_lines.append(f"  * {bl_s[2:].strip()}")
-                        elif bl_s.startswith("•"):
-                            desc_lines.append(f"- {bl_s[1:].strip()}")
-                        elif bl_s:
-                            desc_lines.append(bl_s)
-                    full_desc = "\n\n".join(desc_lines).strip()
+                    full_desc = join_wrapped_lines(body_lines)
                     if full_desc:
                         all_abilities.append({
                             "origin": org_name,

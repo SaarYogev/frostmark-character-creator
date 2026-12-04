@@ -16,7 +16,13 @@ import FinishingTouches from './FinishingTouches';
 import { CharacterState, DEFAULT_CHARACTER } from '../types/Character';
 import { SavedCharacterMeta, StorageStatus } from '../services/storage/types';
 import { saveCharacterLocally, saveDraftLocally, deleteLocalCharacter } from '../services/storage/localStorageService';
-import { isGoogleSignedIn, saveToDriveAppData } from '../services/storage/googleDriveService';
+import {
+  isGoogleSignedIn,
+  hasPreviousGoogleSession,
+  initGoogleAuth,
+  saveToDriveAppData,
+  subscribeGoogleAuthChange,
+} from '../services/storage/googleDriveService';
 
 function BuilderContent({
   currentStep,
@@ -37,6 +43,25 @@ function BuilderContent({
   const [saveStatus, setSaveStatus] = useState<StorageStatus>('idle');
   const [isCloud, setIsCloud] = useState<boolean>(isGoogleSignedIn());
   const saveTimeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const isMountedRef = useRef<boolean>(true);
+  const driveSyncPausedRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    isMountedRef.current = true;
+    void initGoogleAuth();
+    const unsubscribe = subscribeGoogleAuthChange(() => {
+      if (!isMountedRef.current) return;
+      const signedIn = isGoogleSignedIn();
+      if (signedIn) {
+        driveSyncPausedRef.current = false;
+      }
+      setIsCloud(signedIn);
+    });
+    return () => {
+      isMountedRef.current = false;
+      unsubscribe();
+    };
+  }, []);
 
   // Keep ref to activeMeta to prevent auto-save from unmounting context tree
   const activeMetaRef = useRef<SavedCharacterMeta | null>(activeMeta);
@@ -44,9 +69,22 @@ function BuilderContent({
     activeMetaRef.current = activeMeta;
   }, [activeMeta]);
 
+  const saveLocallyPreservingDriveId = (
+    currentState: CharacterState,
+    currentMeta: SavedCharacterMeta | null
+  ) => {
+    const localMeta = saveCharacterLocally(currentState, currentMeta?.id);
+    const meta = currentMeta?.driveFileId
+      ? { ...localMeta, driveFileId: currentMeta.driveFileId }
+      : localMeta;
+    activeMetaRef.current = meta;
+    setActiveMeta(meta);
+  };
+
   const triggerSave = async (currentState: CharacterState) => {
+    if (!isMountedRef.current) return;
     setSaveStatus('saving');
-    const cloud = isGoogleSignedIn();
+    const cloud = isGoogleSignedIn() || (!driveSyncPausedRef.current && hasPreviousGoogleSession());
     setIsCloud(cloud);
 
     const currentMeta = activeMetaRef.current;
@@ -54,25 +92,29 @@ function BuilderContent({
     try {
       if (cloud) {
         const meta = await saveToDriveAppData(currentState, currentMeta?.driveFileId);
+        if (!isMountedRef.current) return;
         // Clean up redundant local copy if re-saved to cloud
         if (currentMeta?.id && currentMeta.storageType === 'local') {
           deleteLocalCharacter(currentMeta.id);
         }
         activeMetaRef.current = meta;
         setActiveMeta(meta);
+        setIsCloud(isGoogleSignedIn());
       } else {
-        const meta = saveCharacterLocally(currentState, currentMeta?.id);
-        activeMetaRef.current = meta;
-        setActiveMeta(meta);
+        saveLocallyPreservingDriveId(currentState, currentMeta);
       }
       saveDraftLocally(currentState);
       setSaveStatus('saved');
     } catch (err) {
       console.error('Auto-save error:', err);
+      if (!isMountedRef.current) return;
+      if (!isGoogleSignedIn()) {
+        // Avoid retrying silent refresh on every 500ms edit until the user reconnects
+        driveSyncPausedRef.current = true;
+      }
+      setIsCloud(isGoogleSignedIn());
       try {
-        const meta = saveCharacterLocally(currentState, currentMeta?.id);
-        activeMetaRef.current = meta;
-        setActiveMeta(meta);
+        saveLocallyPreservingDriveId(currentState, currentMeta);
         setSaveStatus('saved');
       } catch (localErr) {
         setSaveStatus('error');

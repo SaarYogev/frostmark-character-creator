@@ -2197,3 +2197,194 @@ body::before {
   box-shadow: 0 0 12px var(--accent-primary-glow);
   transform: translateY(-1px);
 }
+
+/* ── TTRPG Formatted Text & Token Styles ────────────────────────────────────── */
+.formatted-text {
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.formatted-text p {
+  margin-bottom: 0.5rem;
+}
+
+.formatted-text p:last-child {
+  margin-bottom: 0;
+}
+
+.formatted-text ul {
+  margin: 0.35rem 0 0.5rem 1.25rem;
+  padding: 0;
+  list-style-type: disc;
+}
+
+.formatted-text li {
+  margin-bottom: 0.25rem;
+  line-height: 1.45;
+}
+
+.formatted-subheading {
+  margin-top: 0.75rem;
+  padding: 0.4rem 0.6rem;
+  background: var(--bg-card);
+  border-left: 3px solid var(--accent-gold);
+  border-radius: var(--radius-sm);
+  font-size: 0.88rem;
+}
+
+.formatted-feature {
+  margin-top: 0.5rem;
+  margin-bottom: 0.4rem;
+  padding-left: 0.4rem;
+  border-left: 2px solid var(--accent-primary);
+}
+
+.formatted-feature strong {
+  color: var(--text-primary);
+  margin-right: 0.35rem;
+}
+
+/* Polyhedral Dice Badges */
+.dice-roll {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin: 0 0.25rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  background: rgba(212, 175, 55, 0.12);
+  border: 1px solid rgba(212, 175, 55, 0.35);
+  color: var(--accent-gold, #f6e05e);
+  font-weight: 600;
+  font-size: 0.9em;
+  white-space: nowrap;
+  vertical-align: baseline;
+  user-select: none;
+}
+
+.dice-roll .die-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.dice-roll.dice-d20 {
+  border-color: rgba(246, 224, 94, 0.6);
+  background: rgba(246, 224, 94, 0.18);
+}
+
+.dice-roll.dice-d12 {
+  border-color: rgba(186, 104, 200, 0.4);
+  color: #ce93d8;
+}
+
+.dice-roll.dice-d10 {
+  border-color: rgba(79, 195, 247, 0.4);
+  color: #81d4fa;
+}
+
+.dice-roll.dice-d8 {
+  border-color: rgba(212, 175, 55, 0.45);
+}
+
+.dice-roll.dice-d4 {
+  border-color: rgba(251, 146, 60, 0.45);
+  color: #fb923c;
+}
+
+/* Advantage & Disadvantage */
+.ttrpg-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin: 0 0.2rem;
+  padding: 0.05rem 0.35rem;
+  border-radius: 4px;
+  font-size: 0.88em;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ttrpg-advantage {
+  background: rgba(46, 204, 113, 0.15);
+  border: 1px solid rgba(46, 204, 113, 0.45);
+  color: #2ecc71;
+}
+
+.ttrpg-disadvantage {
+  background: rgba(231, 76, 60, 0.15);
+  border: 1px solid rgba(231, 76, 60, 0.45);
+  color: #e74c3c;
+}
+
+/* Saving Throws */
+.saving-throw {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  margin: 0 0.2rem;
+  padding: 0.05rem 0.3rem;
+  border-radius: 3px;
+  background: rgba(99, 102, 241, 0.12);
+  border: 1px solid rgba(99, 102, 241, 0.35);
+  color: #a5b4fc;
+  font-weight: 500;
+  font-size: 0.9em;
+}
+
+.saving-throw .save-icon {
+  font-size: 0.85em;
+  line-height: 1;
+}
+
+/* Status Conditions */
+.condition-term {
+  text-decoration: underline dotted #cbd5e1;
+  text-underline-offset: 3px;
+  font-weight: 500;
+  color: #e2e8f0;
+}
+
+/* Action Economy Pills */
+.action-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.05rem 0.3rem;
+  border-radius: 3px;
+  font-weight: 600;
+  font-size: 0.85em;
+  white-space: nowrap;
+}
+
+.action-pill.action-bonus {
+  background: rgba(245, 158, 11, 0.15);
+  border: 1px solid rgba(245, 158, 11, 0.4);
+  color: #fbbf24;
+}
+
+.action-pill.action-reaction {
+  background: rgba(59, 130, 246, 0.15);
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  color: #60a5fa;
+}
+
+.action-pill.action-action {
+  background: rgba(148, 163, 184, 0.15);
+  border: 1px solid rgba(148, 163, 184, 0.35);
+  color: #cbd5e1;
+}
+
+.action-pill.action-free {
+  background: rgba(168, 85, 247, 0.15);
+  border: 1px solid rgba(168, 85, 247, 0.35);
+  color: #c084fc;
+}
+
+/* Known TTRPG Terminology */
+.game-term {
+  font-style: italic;
+  color: var(--text-primary);
+  letter-spacing: 0.01em;
+}
+

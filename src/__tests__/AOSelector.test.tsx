@@ -255,8 +255,11 @@ describe('AOSelector', () => {
     // Change feat selection to 'Actor'
     fireEvent.change(featSelect, { target: { value: 'Actor' } });
 
-    // Feat description should now be displayed
-    expect(screen.getAllByText(/You gain advantage to Deception/i).length).toBeGreaterThan(0);
+    // Feat description should now be displayed (handles text spanning inline styled elements)
+    const hasText = (el: Element | null) => Boolean(el?.textContent?.includes('You gain advantage to Deception'));
+    expect(
+      screen.getAllByText((_, el) => hasText(el) && Array.from(el?.children || []).every((child) => !hasText(child))).length
+    ).toBeGreaterThan(0);
   });
 
   it('shows only level-3 abilities in the Lv3 tab (no cross-level mixing)', () => {
@@ -344,7 +347,9 @@ describe('AOSelector', () => {
 
     const lvl3Tab = screen.getByRole('button', { name: 'Lvl 3' });
     fireEvent.click(lvl3Tab);
-    const championCard = screen.getByText('Martial Archetype (Champion)').closest('.ability-card')!;
+    expect(screen.getAllByText('Fighting style (Defense)')[0]).toBeInTheDocument();
+
+    const championCard = screen.getByText(/Martial Archetype.*Champion/).closest('.ability-card')!;
     fireEvent.click(championCard);
     expect(document.querySelector('.ao-details-column .learn-ability-btn')).toBeDisabled();
     expect(screen.getByText(/Learned Abilities/i).closest('.learned-abilities-box')).toHaveTextContent('Fighting style (Defense)');
