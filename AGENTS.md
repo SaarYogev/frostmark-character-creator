@@ -2,6 +2,8 @@
 
 > [!CRITICAL]
 > **STRICT RULE**: NEVER touch or edit TOML files directly under any circumstances. TOML files are auto-generated resources. Always modify application code or ingest scripts (`scripts/ingest_abilities.js`, etc.) and re-run ingest/build scripts to update TOML data.
+>
+> **STRICT RULE**: ALWAYS write TypeScript (`.ts` / `.tsx`) files. NEVER write `.js` or `.mjs` files for application code, components, utilities, or tests. All code must be strictly typed TypeScript.
 
 ## Key Commands
 - `npm run dev`: Starts development server (Vite)

@@ -79,7 +79,7 @@ describe('Level-by-Level Ability Origins Logic', () => {
     const lvl1Names = level1Primary.map(a => a.name);
     const lvl14Names = level14Primary.map(a => a.name);
 
-    expect(lvl1Names).toContain('Arcane Tradition (Abjuration)');
+    expect(lvl1Names).toContain('Arcane Tradition: Abjuration - Protective Ward');
     expect(lvl1Names).not.toContain('Prismatic Ward');
   });
 });
