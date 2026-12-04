@@ -12,15 +12,15 @@ describe('AO Resilience & Parsing Ingest Verification (Seam A)', () => {
     const occultLvl1 = getAbilitiesForLevel(1, 'Primary', 'Occult Student');
     const names = occultLvl1.map((a) => a.name).sort();
     const expected = [
-      'Arcane Tradition (Abjuration)',
-      'Arcane Tradition (Conjuration)',
-      'Arcane Tradition (Divination)',
-      'Arcane Tradition (Enchantment)',
-      'Arcane Tradition (Evocation)',
-      'Arcane Tradition (Illusion)',
-      'Arcane Tradition (Necromancy)',
-      'Arcane Tradition (Transmutation)',
-      'Arcane Tradition (War Magic)'
+      'Arcane Tradition: Abjuration - Protective Ward',
+      'Arcane Tradition: Conjuration - Conjure Minor Item',
+      'Arcane Tradition: Divination - Premonition',
+      'Arcane Tradition: Enchantment - Mesmerize',
+      'Arcane Tradition: Evocation - Sculpt Spells',
+      'Arcane Tradition: Illusion - Illusionist’s Stratagem',
+      'Arcane Tradition: Necromancy - Siphon Vitality',
+      'Arcane Tradition: Transmutation - Alchemical Secrets',
+      'Arcane Tradition: War Magic - Minor Shield'
     ].sort();
     expect(names).toEqual(expected);
   });
@@ -41,11 +41,11 @@ describe('AO Resilience & Parsing Ingest Verification (Seam A)', () => {
     const predatorLvl3 = getAbilitiesForLevel(3, 'Primary', 'Predator');
     const names = predatorLvl3.map((a) => a.name).sort();
     const expected = [
-      'Conclave (Butcher of Behemoths)',
-      'Conclave (Exterminator of Woe)',
-      'Conclave (Hunter)',
-      'Conclave (Ranger)',
-      'Conclave (Realm Marshal)'
+      'Conclave: Butcher of Behemoths - Butcher’s Intuition',
+      'Conclave: Exterminator of Woe - Ghastly Executioner',
+      'Conclave: Hunter - Hunter’s Prey',
+      'Conclave: Ranger - Partner of the Wild',
+      'Conclave: Realm Marshal - Champion of the Realm'
     ].sort();
     expect(names).toEqual(expected);
 

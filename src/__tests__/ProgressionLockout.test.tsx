@@ -210,7 +210,7 @@ describe('Progression Lockout Enforcement', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lvl 3' }));
 
     // Now in Level 3, picking Martial Archetype replaces Defense for Level 3
-    const champion = screen.getByText('Martial Archetype (Champion)').closest('.ability-card')!;
+    const champion = screen.getByText(/Martial Archetype.*Champion/).closest('.ability-card')!;
     fireEvent.click(champion);
     expect(champion).toHaveClass('selected');
 

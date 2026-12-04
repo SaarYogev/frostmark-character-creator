@@ -7,6 +7,7 @@ import {
   checkFeatPrerequisites,
   FeatItem
 } from '../data/feats';
+import { FormattedText } from './FormattedText';
 
 interface FeatChoicePickerProps {
   value: string;
@@ -310,11 +311,10 @@ export const FeatChoicePicker: React.FC<FeatChoicePickerProps> = ({
               fontSize: '0.82rem',
               maxHeight: '260px',
               overflowY: 'auto',
-              paddingRight: '4px',
-              whiteSpace: 'pre-wrap'
+              paddingRight: '4px'
             }}
           >
-            {currentFeat.desc}
+            <FormattedText text={currentFeat.desc} />
           </div>
         </div>
       )}
