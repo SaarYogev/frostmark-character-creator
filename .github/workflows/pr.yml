@@ -54,6 +54,9 @@ jobs:
       (github.event.action == 'closed' || needs.build-and-test.result == 'success')
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Download build artifact
         if: github.event.action != 'closed'
         uses: actions/download-artifact@v4
