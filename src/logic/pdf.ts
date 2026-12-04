@@ -22,6 +22,7 @@ import { getCharacterSpeed, getRacialSpells } from './racialAbilities';
 import { getGlobalAPSummary } from '../utils/stateSanitizer';
 import { deduplicateEquipmentList } from './equipmentUtils';
 import { resolveIdentityField } from '../types/Character';
+import { formatPlainToPdfText } from '../utils/textFormatter';
 export { importFromPDF } from './pdfImport';
 
 const TEMPLATE_PDF_URL = `${import.meta.env.BASE_URL}Frostmark_Character_Sheet_v2.4-2.pdf`;
@@ -656,7 +657,8 @@ function fillMisc(form: any, state: any, racesData?: any[]) {
   }
 
   const bgTraitName = typeof state.background === 'object' ? state.background?.trait : undefined;
-  const bgTraitDesc = typeof state.background === 'object' ? state.background?.desc : undefined;
+  const rawBgTraitDesc = typeof state.background === 'object' ? (state.background?.traitDesc || state.background?.desc) : undefined;
+  const bgTraitDesc = rawBgTraitDesc ? formatPlainToPdfText(rawBgTraitDesc) : undefined;
   const backgroundFeatures: string[] = [];
   if (bgTraitName) {
     backgroundFeatures.push(bgTraitDesc ? `=== ${bgTraitName} ===\n${bgTraitDesc}` : `=== ${bgTraitName} ===`);

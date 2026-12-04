@@ -7,6 +7,7 @@ import { getAOChoiceDefinition } from '../data/aoChoices';
 import { CHARACTERISTICS } from '../data/constants';
 import FeatChoicePicker from './FeatChoicePicker';
 import { parseFeatChoice } from '../data/feats';
+import { FormattedText } from './FormattedText';
 
 const AOSelector: React.FC = () => {
   const { state, dispatch, editMode } = useCharacter();
@@ -378,50 +379,7 @@ const AOSelector: React.FC = () => {
         </div>
 
         <div className="ability-full-desc" style={{ fontSize: '0.88rem', lineHeight: '1.6', marginBottom: '1.25rem' }}>
-          {(abilityTarget.desc || abilityTarget.full_desc || abilityTarget.short_desc || '').split('\n\n').map((block: string, idx: number) => {
-            const trimmedBlock = block.trim();
-            if (!trimmedBlock) return null;
-
-            if (trimmedBlock.includes(' | ') && trimmedBlock.includes('---')) {
-              const lines = trimmedBlock.split('\n').map(l => l.trim()).filter(Boolean);
-              const headerLine = lines.find(l => l.includes(' | ') && !l.includes('---'));
-              const dividerIdx = lines.findIndex(l => l.includes('---'));
-              if (headerLine && dividerIdx !== -1) {
-                const bodyLines = lines.slice(dividerIdx + 1);
-                const headers = headerLine.split('|').map(h => h.trim());
-                return (
-                  <div key={idx} style={{ overflowX: 'auto', WebkitOverflowScrolling: 'touch', margin: '1rem 0', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-elevated)' }}>
-                    <table style={{ width: '100%', minWidth: '380px', borderCollapse: 'collapse', fontSize: '0.85rem', textAlign: 'left' }}>
-                      <thead>
-                        <tr style={{ borderBottom: '2px solid var(--accent-color)', background: 'rgba(255,255,255,0.03)', color: 'var(--accent-gold)' }}>
-                          {headers.map((h, i) => (
-                            <th key={i} style={{ padding: '0.5rem 0.75rem', fontWeight: 600, whiteSpace: 'nowrap' }}>{h}</th>
-                          ))}
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {bodyLines.map((line, rIdx) => {
-                          const cells = line.split('|').map(c => c.trim());
-                          return (
-                            <tr key={rIdx} style={{ borderBottom: '1px solid var(--border-color)' }}>
-                              {cells.map((c, cIdx) => (
-                                <td key={cIdx} style={{ padding: '0.5rem 0.75rem', verticalAlign: 'top' }}>{c}</td>
-                              ))}
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                );
-              }
-            }
-            return (
-              <p key={idx} style={{ margin: '0 0 0.75rem 0', whiteSpace: 'pre-wrap', width: '100%' }}>
-                {trimmedBlock}
-              </p>
-            );
-          })}
+          <FormattedText text={abilityTarget.desc || abilityTarget.full_desc || abilityTarget.short_desc || ''} />
         </div>
 
         {/* 1. Structured Choice (Single Select Dropdown) */}

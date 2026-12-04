@@ -3,6 +3,7 @@ import { useCharacter } from '../contexts/CharacterContext';
 import { CANTRIPS, SPELLS } from '../data/spells';
 import { ORIGINS } from '../data/origins';
 import { RACES } from '../data/races';
+import { FormattedText } from './FormattedText';
 import {
   calculatePotentialGained,
   calculatePotentialSpent,
@@ -365,7 +366,7 @@ const SpellsSelector: React.FC = () => {
         </div>
         <div className="spell-detail-desc">
           <h5>Description</h5>
-          <p>{activeSpell.desc}</p>
+          <FormattedText text={activeSpell.desc} />
         </div>
         {activeSpell.level > 0 && hasSpellbook && (
           <div className="spell-detail-spellbook" style={{ background: 'rgba(255,255,255,0.03)', padding: '0.75rem', borderRadius: '6px', marginBottom: '1rem', border: '1px solid var(--border-color)' }}>

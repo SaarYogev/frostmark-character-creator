@@ -255,8 +255,11 @@ describe('AOSelector', () => {
     // Change feat selection to 'Actor'
     fireEvent.change(featSelect, { target: { value: 'Actor' } });
 
-    // Feat description should now be displayed
-    expect(screen.getAllByText(/You gain advantage to Deception/i).length).toBeGreaterThan(0);
+    // Feat description should now be displayed (handles text spanning inline styled elements)
+    const hasText = (el: Element | null) => Boolean(el?.textContent?.includes('You gain advantage to Deception'));
+    expect(
+      screen.getAllByText((_, el) => hasText(el) && Array.from(el?.children || []).every((child) => !hasText(child))).length
+    ).toBeGreaterThan(0);
   });
 
   it('shows only level-3 abilities in the Lv3 tab (no cross-level mixing)', () => {
@@ -358,7 +361,7 @@ describe('AOSelector', () => {
     expect(screen.getAllByText('Fighting style (Defense)')[0]).toBeInTheDocument();
 
     // 7. In Level 3 tab, selecting Martial Archetype (Champion) replaces Defense as Level 3 Primary (no extra ability)
-    const championCard = screen.getByText('Martial Archetype (Champion)').closest('.ability-card')!;
+    const championCard = screen.getByText(/Martial Archetype.*Champion/).closest('.ability-card')!;
     fireEvent.click(championCard);
     expect(championCard).toHaveClass('selected');
 
@@ -375,7 +378,7 @@ describe('AOSelector', () => {
     expect(updatedDefenseCard).toHaveClass('selected');
 
     fireEvent.click(lvl3Tab);
-    const updatedChampionCard = screen.getByText('Martial Archetype (Champion)').closest('.ability-card')!;
+    const updatedChampionCard = screen.getByText(/Martial Archetype.*Champion/).closest('.ability-card')!;
     expect(updatedChampionCard).not.toHaveClass('selected');
   });
 });
