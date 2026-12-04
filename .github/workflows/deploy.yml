@@ -34,9 +34,10 @@ jobs:
       - name: Build and deploy to GitHub Pages
         env:
           VITE_GOOGLE_CLIENT_ID: ${{ vars.VITE_GOOGLE_CLIENT_ID }}
-        # Configure git author directly (gh-pages --user rejects [bot] brackets)
-        # and preserve pr-preview/ subdirectories managed by the PR preview workflow
+        # Configure git author and token auth globally so gh-pages's internal clone
+        # can push to gh-pages, and preserve pr-preview/ subdirectories.
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config --global url."https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/".insteadOf "https://github.com/"
           npm run deploy -- --remove "!(pr-preview)"
