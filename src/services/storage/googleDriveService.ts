@@ -4,7 +4,7 @@ import { extractCharacterMeta } from './localStorageService';
 import { uint8ArrayToBase64, base64ToUint8Array } from './pdfStorageService';
 
 const DRIVE_FILE_PREFIX = 'frostmark_char_';
-const GOOGLE_CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID || '';
+const GOOGLE_CLIENT_ID = (import.meta.env.VITE_GOOGLE_CLIENT_ID || '').trim();
 
 const TOKEN_STORAGE_KEY = 'frostmark_gdrive_token';
 const EXPIRES_AT_STORAGE_KEY = 'frostmark_gdrive_token_expires_at';
@@ -79,7 +79,9 @@ export function subscribeGoogleAuthChange(listener: (detail?: AuthChangeDetail) 
 }
 
 function getClientId(): string {
-  return GOOGLE_CLIENT_ID || (typeof window !== 'undefined' ? (window as any).__FROSTMARK_GOOGLE_CLIENT_ID__ || '' : '');
+  const windowClientId =
+    typeof window !== 'undefined' ? String((window as any).__FROSTMARK_GOOGLE_CLIENT_ID__ || '').trim() : '';
+  return GOOGLE_CLIENT_ID || windowClientId;
 }
 
 function isGisReady(): boolean {
