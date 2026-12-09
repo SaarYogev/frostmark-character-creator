@@ -105,6 +105,7 @@ describe('Google Drive session persistence, silent refresh, and HomePage recover
     vi.useRealTimers();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
   });
 
   async function loadDriveService() {
@@ -541,6 +542,48 @@ describe('Google Drive session persistence, silent refresh, and HomePage recover
       expect(silentResult).toBeInstanceOf(Error);
       expect(isGoogleSignedIn()).toBe(true);
       expect(getStoredAccessToken()).toBe('fresh_interactive_token');
+    });
+
+    it('rejects requestGoogleSignIn when VITE_GOOGLE_CLIENT_ID is empty or whitespace and succeeds when configured', async () => {
+      for (const emptyValue of ['', '   ']) {
+        vi.resetModules();
+        vi.stubEnv('VITE_GOOGLE_CLIENT_ID', emptyValue);
+        const { initGoogleAuth, requestGoogleSignIn } = await loadDriveService();
+
+        setupGoogleOAuthMock((_opts, client) => {
+          client.callback({ access_token: 'should_not_happen', expires_in: 3600 });
+        });
+        delete (window as any).__FROSTMARK_GOOGLE_CLIENT_ID__;
+
+        await initGoogleAuth();
+        await expect(requestGoogleSignIn()).rejects.toThrow(
+          'Google Client ID is not configured. Please set VITE_GOOGLE_CLIENT_ID.'
+        );
+      }
+
+      vi.resetModules();
+      vi.stubEnv('VITE_GOOGLE_CLIENT_ID', 'configured-env-client-id');
+      const { initGoogleAuth, requestGoogleSignIn } = await loadDriveService();
+
+      const { initTokenClient } = setupGoogleOAuthMock((_opts, client) => {
+        client.callback({ access_token: 'env_configured_token', expires_in: 3600 });
+      });
+      delete (window as any).__FROSTMARK_GOOGLE_CLIENT_ID__;
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async () => createJsonResponse({ user: { emailAddress: 'hero@frostmark.test' } }))
+      );
+
+      await initGoogleAuth();
+      const token = await requestGoogleSignIn();
+
+      expect(token).toBe('env_configured_token');
+      expect(initTokenClient).toHaveBeenCalledWith(
+        expect.objectContaining({
+          client_id: 'configured-env-client-id',
+        })
+      );
     });
   });
 
